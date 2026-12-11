@@ -1,0 +1,42 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>A2UI card sandbox test</title>
+<div id="result">waiting</div>
+<iframe id="frame" sandbox="allow-scripts"></iframe>
+<script type="module">
+  import { messages } from "/example.mjs";
+  const code = await (await fetch("/card.js")).text();
+  const frame = document.querySelector("#frame");
+  frame.srcdoc = `<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; form-action 'none'; base-uri 'none'"><div id="card"></div><script>
+    window.addEventListener('message', async event => {
+      if (event.source !== parent || !event.data.code) return;
+      try {
+        const url = URL.createObjectURL(new Blob([event.data.code], {type:'text/javascript'}));
+        const module = await import(url);
+        const card = {
+          el: document.querySelector('#card'), tool: {args: {messages: event.data.messages}, status: 'running'}, waiting: true,
+          done(value) {
+            parent.postMessage({type:'answer', value}, '*');
+            setTimeout(() => {
+              card.waiting = false;
+              card.tool.status = 'done';
+              card.tool.result = {details: {messages: event.data.messages, status:'submitted', action:value}};
+              window.cardHandle.update(card);
+            }, 0);
+            return true;
+          },
+          cancel() { parent.postMessage({type:'cancel'}, '*'); return true; }
+        };
+        window.cardHandle = module.default(card);
+        parent.postMessage({type:'ready'}, '*');
+      } catch (error) { parent.postMessage({type:'error', message:String(error.stack || error)}, '*'); }
+    });
+    window.addEventListener('error', event => parent.postMessage({type:'error', message:String(event.message)}, '*'));
+    window.addEventListener('unhandledrejection', event => parent.postMessage({type:'error', message:String(event.reason)}, '*'));
+  <\/script>`;
+  frame.addEventListener("load", () => frame.contentWindow.postMessage({ code, messages }, "*"), { once: true });
+  window.addEventListener("message", (event) => {
+    if (event.source !== frame.contentWindow) return;
+    document.querySelector("#result").textContent = JSON.stringify(event.data);
+  });
+</script>
