@@ -34,7 +34,7 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 - 一次工具调用创建一个 surface；1–8 条 `version: "1.0"` 消息，支持 `createSurface`、`updateComponents`、`updateDataModel`。`createSurface` 可直接包含 `components` 和 `dataModel`，也可通过后续消息提供。
 - catalog 固定为 `https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`。
 - 组件 ID 使用不含连字符的标识符，例如 `submitLabel`。
-- `a2ui_show` 的按钮必须使用 `action.event`，并在 `context` 中显式声明需要交给模型的输入值。首次提交后卡片变为只读；取消后可在聊天中回答。可传入 `timeoutMs`（1000–3600000 毫秒）设置等待上限；超时后卡片变为只读，工具结果状态为 `timedOut`，模型可在聊天中继续询问。
+- `a2ui_show` 的按钮必须使用 `action.event`，并在 `context` 中显式声明需要交给模型的输入值；不需要传递数据时可省略 `context`。首次提交后卡片变为只读；取消后可在聊天中回答。可传入 `timeoutMs`（1000–3600000 毫秒）设置等待上限；超时后卡片变为只读，工具结果状态为 `timedOut`，模型可在聊天中继续询问。
 - `Icon` 只支持内置名称；图像和音视频只支持指定格式的内联 base64 data URI，单个字符串最多 8000 字符，不支持外部 URL。`Slider` 使用数字及固定数值范围：`max` 必填、`min` 默认为 0，不支持 `minValue`/`maxValue`；`steps` 表示区间的分段数，例如 0–100 取整数可设置 `steps: 100`。`DateTimeInput` 使用本地日期/时间字符串及固定边界。
 - 文本支持基础 Markdown 格式；链接和嵌入图片仅显示文本。支持 `formatString`、`formatNumber`、`formatCurrency`、`formatDate`、`pluralize` 用于显示；`formatString` 插值支持绝对路径和相对数据路径，action context 不支持函数。
 - 组件可使用 `@accessibility` 设置无障碍属性；具体属性效果取决于官方渲染器及组件。
@@ -51,7 +51,7 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 | 支持 | `AudioPlayer`、`Video` | 仅支持内联 base64 data URI，不支持外部 URL |
 | 支持 | `Row`、`Column`、`List` | 子组件可使用固定 ID 数组或下述受限模板 |
 | 支持 | `Card`、`Tabs`、`Divider` | 可用于展示或交互卡片 |
-| 支持 | `Button` | 仅限 `a2ui_show`，使用 `action.event` |
+| 支持 | `Button` | 使用 `action.event`；`a2ui_render` 中仅限 `Modal` 触发按钮 |
 | 支持 | `TextField`、`CheckBox`、`ChoicePicker`、`Slider`、`DateTimeInput` | 仅限 `a2ui_show`，值必须绑定绝对路径；`ChoicePicker` 支持 `filterable`；不支持密码输入 |
 | 支持 | `Modal` | 在卡片内弹出；触发按钮只打开弹窗，不提交 action。详见下方限制 |
 
@@ -59,7 +59,7 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 
 ### 弹窗
 
-`Modal` 的 `trigger` 和 `content` 引用组件 ID。触发区域可以包含静态展示、布局组件或按钮；按钮仍需声明符合规范的 `action.event`，但点击时只打开弹窗，不向模型发送该 action。触发区域不能复用组件，不能包含输入、媒体控件、`Tabs`、嵌套 `Modal` 或模板。弹窗内容可包含展示组件；在 `a2ui_show` 中也可包含输入和提交按钮。弹窗支持 Esc、关闭按钮和点击遮罩关闭。
+`Modal` 的 `trigger` 和 `content` 引用组件 ID。触发区域可以包含静态展示、布局组件或按钮；按钮仍需声明符合规范的 `action.event`，例如 `{"event":{"name":"open"}}`，但点击时只打开弹窗，不向模型发送该 action。事件不需要传递数据时可省略 `context`。触发区域不能复用组件，不能包含输入、媒体控件、`Tabs`、嵌套 `Modal` 或模板。弹窗内容可包含展示组件；在 `a2ui_show` 中也可包含输入和提交按钮。弹窗支持 Esc、关闭按钮和点击遮罩关闭。
 
 由于 Pi Web 的 iframe 沙箱限制，弹窗只能覆盖当前卡片，不能覆盖宿主界面；较长内容在弹窗内滚动。
 

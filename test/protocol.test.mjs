@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { validateAction, validateMessages } from "../protocol.ts";
-import { action, audioData, displayMessages, inlineAdvancedMessages, mediaMessages, messages, modalMessages, modalDisplayMessages, videoData } from "./example.mjs";
+import { action, audioData, displayMessages, emptyContextMessages, inlineAdvancedMessages, mediaMessages, messages, modalMessages, modalDisplayMessages, videoData } from "./example.mjs";
 
 test("validates an official A2UI form and its action", () => {
   const surface = validateMessages(messages);
@@ -197,6 +197,22 @@ test("supports local modal triggers without authorizing trigger actions", () => 
   assert.doesNotThrow(() => validateMessages(withTemplate, { requireAction: false }));
 });
 
+test("accepts omitted event context without accepting forged or invalid context", () => {
+  const surface = validateMessages(emptyContextMessages);
+  const submission = {
+    version: "1.0", action: { name: "confirm", surfaceId: "empty", sourceComponentId: "root",
+      timestamp: "2026-01-01T00:00:00.000Z", context: {} },
+  };
+  assert.deepEqual(validateAction(surface, submission), submission);
+  submission.action.context.extra = "forged";
+  assert.throws(() => validateAction(surface, submission), /context keys/);
+  for (const context of [null, [], "invalid", 0]) {
+    const invalid = structuredClone(emptyContextMessages);
+    invalid[0].createSurface.components[0].action.event.context = context;
+    assert.throws(() => validateMessages(invalid), /context must be an object/);
+  }
+});
+
 test("supports fixed lists, cards, tabs, dividers and built-in icons in display-only mode", () => {
   const display = surfaceWith([
     { id: "root", component: "List", children: ["card", "tabs"], direction: "horizontal", align: "center" },
@@ -383,6 +399,8 @@ test("rejects unsafe or unverifiable input checks", () => {
   assert.throws(() => validateMessages(form), /own input binding/);
   check.condition.args.value["@path"] = "/value";
   button.action.event.context = {};
+  assert.throws(() => validateMessages(form), /must include checked input/);
+  delete button.action.event.context;
   assert.throws(() => validateMessages(form), /must include checked input/);
   button.action.event.context = { value: { "@path": "/value" }, parent: { "@path": "/" } };
   assert.throws(() => validateMessages(form), /overlapping bindings/);

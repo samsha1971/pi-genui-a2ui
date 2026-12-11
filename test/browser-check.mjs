@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { validateAction, validateMessages } from "../protocol.ts";
 import { demoMessages } from "../demo.ts";
-import { inlineAdvancedMessages, displayMessages, templateMessages, mediaDisplayMessages, mediaMessages, messages, modalMessages } from "./example.mjs";
+import { inlineAdvancedMessages, displayMessages, emptyContextMessages, templateMessages, mediaDisplayMessages, mediaMessages, messages, modalMessages, modalDisplayMessages } from "./example.mjs";
 import { createFixtureServer } from "./browser-server.mjs";
 
 const browserPath = process.env.PI_A2UI_BROWSER || [
@@ -271,6 +271,7 @@ try {
   const modalResult = JSON.parse(await page.locator("#result").textContent());
   assert.deepEqual(validateAction(validateMessages(modalMessages), modalResult.value).action.context, { name: "Ada" });
 
+  validateMessages(modalDisplayMessages, { requireAction: false });
   await page.goto(`${url}#modal-display`);
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
@@ -279,6 +280,14 @@ try {
   assert.equal((await page.locator("#result").textContent()).includes('"answer"'), false);
   await frame.locator(".a2ui-modal-overlay").click({ position: { x: 2, y: 2 } });
   assert.equal(await frame.getByRole("dialog").count(), 0);
+
+  await page.goto(`${url}#empty-context`);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
+  await frame.getByRole("button", { name: "Confirm" }).click();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"answer"'));
+  const emptyContextResult = JSON.parse(await page.locator("#result").textContent());
+  assert.deepEqual(validateAction(validateMessages(emptyContextMessages), emptyContextResult.value).action.context, {});
 
   await page.goto(`${url}#modal-text`);
   await page.reload();

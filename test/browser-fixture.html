@@ -4,7 +4,7 @@
 <div id="result">waiting</div>
 <iframe id="frame" sandbox="allow-scripts" style="width: 600px; height: 1px; border: 0"></iframe>
 <script type="module">
-  import { messages, displayMessages, templateMessages, advancedMessages, inlineAdvancedMessages, mediaMessages, mediaDisplayMessages, modalMessages, modalDisplayMessages, modalTextTriggerMessages, modalLongMessages } from "/example.mjs";
+  import { messages, displayMessages, emptyContextMessages, templateMessages, advancedMessages, inlineAdvancedMessages, mediaMessages, mediaDisplayMessages, modalMessages, modalDisplayMessages, modalTextTriggerMessages, modalLongMessages } from "/example.mjs";
   const display = ["#display", "#template", "#media-display", "#modal-display", "#modal-text", "#modal-long"].includes(location.hash);
   const command = ["#demo", "#demo-light", "#demo-dark"].includes(location.hash);
   const demoTool = location.hash === "#demo-tool";
@@ -15,6 +15,7 @@
   const colorScheme = location.hash === "#demo-dark" ? "dark" : "light";
   const examples = {
     "#display": displayMessages,
+    "#empty-context": emptyContextMessages,
     "#template": templateMessages,
     "#advanced": inlineAdvancedMessages,
     "#advanced-update": advancedMessages,

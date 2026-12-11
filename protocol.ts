@@ -394,8 +394,10 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
         const event = object(action.event, `${id}.action.event`);
         keys(event, ["name", "context"], `${id}.action.event`);
         string(event.name, `${id}.action.event.name`);
-        object(event.context, `${id}.action.event.context`);
-        safeJson(event.context);
+        if (event.context !== undefined) {
+          object(event.context, `${id}.action.event.context`);
+          safeJson(event.context);
+        }
       }
       components.set(id, component);
       if (components.size > MAX_COMPONENTS) throw new Error("Surface exceeds 32 components");
@@ -448,7 +450,10 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
     if (component.component === "Button") {
       if (triggerButtons.has(id)) continue;
       const event = object(object(component.action, "action").event, "event");
-      actions.set(id, { name: string(event.name, "event.name"), context: object(event.context, "event.context") });
+      actions.set(id, {
+        name: string(event.name, "event.name"),
+        context: event.context === undefined ? {} : object(event.context, "event.context"),
+      });
     } else if (inputComponents.includes(String(component.component))) {
       const path = binding(component.value, `${id}.value`);
       if (inputs.has(path)) throw new Error(`Multiple inputs cannot share ${path}`);

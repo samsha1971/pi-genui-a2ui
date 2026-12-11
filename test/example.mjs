@@ -41,7 +41,7 @@ export const modalMessages = [{
     surfaceId: "modal", catalogId: messages[0].createSurface.catalogId,
     components: [
       { id: "root", component: "Modal", trigger: "open", content: "content", "@accessibility": { label: "Example dialog" } },
-      { id: "open", component: "Button", child: "openText", action: { event: { name: "open", context: {} } } },
+      { id: "open", component: "Button", child: "openText", action: { event: { name: "open" } } },
       { id: "openText", component: "Text", text: "Open dialog" },
       { id: "content", component: "Column", children: ["field", "submit"] },
       { id: "field", component: "TextField", label: "Dialog name", value: { "@path": "/name" },
@@ -56,10 +56,21 @@ export const modalMessages = [{
 export const modalDisplayMessages = structuredClone(modalMessages);
 modalDisplayMessages[0].createSurface.components = [
   { id: "root", component: "Modal", trigger: "open", content: "content", "@accessibility": { label: "Information dialog" } },
-  { id: "open", component: "Button", child: "openText", action: { event: { name: "open", context: {} } } },
+  { id: "open", component: "Button", child: "openText", action: { event: { name: "open" } } },
   { id: "openText", component: "Text", text: "Open information" },
   { id: "content", component: "Text", text: "Information content" },
 ];
+
+export const emptyContextMessages = [{
+  version: "1.0",
+  createSurface: {
+    surfaceId: "empty", catalogId: messages[0].createSurface.catalogId,
+    components: [
+      { id: "root", component: "Button", child: "label", action: { event: { name: "confirm" } } },
+      { id: "label", component: "Text", text: "Confirm" },
+    ],
+  },
+}];
 
 export const modalTextTriggerMessages = structuredClone(modalDisplayMessages);
 modalTextTriggerMessages[0].createSurface.components[1] = { id: "open", component: "Text", text: "Open with keyboard" };

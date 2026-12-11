@@ -32,7 +32,7 @@ const parameters = Type.Object({
   messages: Type.Array(Type.Any(), {
     minItems: 1,
     maxItems: 8,
-    description: `A2UI 1.0 messages: createSurface (optionally with components and dataModel), updateComponents and updateDataModel. Bind inputs to absolute @path values and initialize them in dataModel: TextField as a string, CheckBox as a boolean, ChoicePicker as an array of strings, DateTimeInput as a local date/time string and Slider as a number. ChoicePicker options use {"label":"One","value":"one"}; variant is "mutuallyExclusive" or "multipleSelection". Include submitted bindings in the Button action event context. Example slider messages: ${JSON.stringify(sliderExample)}`,
+    description: `A2UI 1.0 messages: createSurface (optionally with components and dataModel), updateComponents and updateDataModel. Bind inputs to absolute @path values and initialize them in dataModel: TextField as a string, CheckBox as a boolean, ChoicePicker as an array of strings, DateTimeInput as a local date/time string and Slider as a number. ChoicePicker options use {"label":"One","value":"one"}; variant is "mutuallyExclusive" or "multipleSelection". Include submitted bindings in the Button action event context; omit context if no values are needed. Example slider messages: ${JSON.stringify(sliderExample)}`,
   }),
   fallbackText: Type.String({
     minLength: 1,
@@ -50,7 +50,7 @@ const displayParameters = Type.Object({
   messages: Type.Array(Type.Any(), {
     minItems: 1,
     maxItems: 8,
-    description: `A2UI 1.0 messages for a display-only surface. Use one root component; Card uses a child ID and Column, Row and List use arrays of child IDs. Do not include form inputs or submit buttons. Example display messages: ${JSON.stringify(displayExample)}`,
+    description: `A2UI 1.0 messages for a display-only surface. Use one root component; Card uses a child ID and Column, Row and List use arrays of child IDs. Do not include form inputs or submit buttons. A Modal trigger may be a Button with action {"event":{"name":"open"}}; clicking it only opens the Modal. Example display messages: ${JSON.stringify(displayExample)}`,
   }),
   fallbackText: Type.String({
     minLength: 1,
@@ -126,7 +126,7 @@ export default function genuiA2ui(pi: ExtensionAPI): void {
       'Text variant supports only "body" or "caption", not "h2".',
       'Components may include @accessibility, for example {"label":"Status"}.',
       'Use at most 4 templates with 32 items each; templates cannot be nested or reuse components. For formatting, use formatString, formatNumber, formatCurrency, formatDate or pluralize, e.g. {"@call":"formatString","args":{"value":"Hello ${/name}"}}.',
-      "A Modal has trigger and content component IDs. Its trigger may contain static components or a Button; the trigger button opens the modal locally and never submits its action. Do not reuse trigger components or place templates or interactive inputs in the trigger.",
+      'A Modal has trigger and content component IDs. Its trigger may contain static components or a Button with action {"event":{"name":"open"}}; the trigger button opens the modal locally and never submits its action. Do not reuse trigger components or place templates or interactive inputs in the trigger.',
       "Media must use literal base64 data URLs, not external URLs. Except for Modal trigger buttons, do not include buttons, input fields, other functions, checks or links. Provide a complete fallbackText summary.",
     ],
     parameters: displayParameters,
@@ -178,7 +178,7 @@ export default function genuiA2ui(pi: ExtensionAPI): void {
       'For DateTimeInput, set enableDate and/or enableTime to true, and initialize an unset value to an empty string.',
       'Inputs may have up to 8 @checks using required, length, regex, numeric or email, e.g. {"condition":{"@call":"required","args":{"value":{"@path":"/name"}}},"message":"Name required"}. Each check must reference its own input, and every button context must include that checked input exactly once.',
       'For display formatting, use only formatString, formatNumber, formatCurrency, formatDate or pluralize. Do not use functions in action context.',
-      'A Button needs a child Text and action {"event":{"name":"submit","context":{"field":{"@path":"/field"}}}}. Include every submitted value in the action context.',
+      'A Button needs a child Text and action {"event":{"name":"submit","context":{"field":{"@path":"/field"}}}}. Include every submitted value in the action context; context may be omitted if no values are needed.',
       "A Modal has trigger and content component IDs. Its trigger may contain static components or a Button; the trigger button only opens the modal and never submits its action. Do not reuse trigger components or place templates or interactive inputs in the trigger.",
       "Media must use literal base64 data URLs, not external URLs. Do not use other functions, button checks, links, metadata or sendDataModel. Provide a complete fallbackText. On cancellation ask the user to answer in chat.",
       'Set timeoutMs only when the user asked for a time limit: the card becomes read-only when it elapses and the tool reports status timedOut, after which you can continue in chat.',
