@@ -1,6 +1,6 @@
 {
   "name": "pi-genui-a2ui",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A2UI cards for pi and Pi Web",
   "type": "module",
   "license": "MIT",
@@ -12,7 +12,9 @@
     "build": "node build.mjs",
     "check": "tsc --noEmit",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
-    "test:browser": "node --experimental-strip-types test/browser-check.mjs"
+    "test:browser": "node --experimental-strip-types test/browser-check.mjs",
+    "release:check": "npm run check && npm test && npm run build && npm run test:browser && npm pack --dry-run",
+    "release:npm": "npm run release:check && npm publish --registry=https://registry.npmjs.org/"
   },
   "dependencies": {
     "@a2ui/web_core": "0.17.0"

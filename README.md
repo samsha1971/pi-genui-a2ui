@@ -27,13 +27,15 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 
 `a2ui_show` 和 `a2ui_render` 是提供给模型的工具。模型需要支持工具调用，并且不保证每次都会选择这些工具。`a2ui_show` 等待用户提交 action（可选 `timeoutMs` 等待上限），`a2ui_render` 显示信息卡片并立即返回；后者不接受输入或提交按钮，但允许用于打开 `Modal` 的触发按钮。信息卡片完成后，在 Pi Web 中点击工具调用行可展开卡片。两者都接受 A2UI 1.0 JSON 消息，不是 DSH 的 Express 语法。
 
+`a2ui_show` 和 `a2ui_render` 的工具说明分别提供滑块和展示卡片示例及常用组件提示，供模型直接使用，无需为普通卡片请求搜索安装文件；实际耗时仍取决于模型及其工具调用行为。
+
 ## 支持范围
 
 - 一次工具调用创建一个 surface；1–8 条 `version: "1.0"` 消息，支持 `createSurface`、`updateComponents`、`updateDataModel`。`createSurface` 可直接包含 `components` 和 `dataModel`，也可通过后续消息提供。
 - catalog 固定为 `https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`。
 - 组件 ID 使用不含连字符的标识符，例如 `submitLabel`。
 - `a2ui_show` 的按钮必须使用 `action.event`，并在 `context` 中显式声明需要交给模型的输入值。首次提交后卡片变为只读；取消后可在聊天中回答。可传入 `timeoutMs`（1000–3600000 毫秒）设置等待上限；超时后卡片变为只读，工具结果状态为 `timedOut`，模型可在聊天中继续询问。
-- `Icon` 只支持内置名称；图像和音视频只支持指定格式的内联 base64 data URI，单个字符串最多 8000 字符，不支持外部 URL。`Slider` 使用数字及固定数值范围；`DateTimeInput` 使用本地日期/时间字符串及固定边界。
+- `Icon` 只支持内置名称；图像和音视频只支持指定格式的内联 base64 data URI，单个字符串最多 8000 字符，不支持外部 URL。`Slider` 使用数字及固定数值范围：`max` 必填、`min` 默认为 0，不支持 `minValue`/`maxValue`；`steps` 表示区间的分段数，例如 0–100 取整数可设置 `steps: 100`。`DateTimeInput` 使用本地日期/时间字符串及固定边界。
 - 文本支持基础 Markdown 格式；链接和嵌入图片仅显示文本。支持 `formatString`、`formatNumber`、`formatCurrency`、`formatDate`、`pluralize` 用于显示；`formatString` 插值支持绝对路径和相对数据路径，action context 不支持函数。
 - 组件可使用 `@accessibility` 设置无障碍属性；具体属性效果取决于官方渲染器及组件。
 - 输入组件支持受限 `@checks` 校验；暂不支持其他函数、按钮校验、自定义 catalog、嵌套模板、`sendDataModel` 或密码输入。
@@ -43,7 +45,7 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 
 | 状态 | 组件 | 限制 |
 | --- | --- | --- |
-| 支持 | `Text` | 支持基础 Markdown；链接和嵌入图片仅显示文本 |
+| 支持 | `Text` | `variant` 仅支持 `body`、`caption`；支持基础 Markdown，链接和嵌入图片仅显示文本 |
 | 支持 | `Image` | 仅支持 PNG、JPEG、GIF、WebP 的内联 base64 data URI |
 | 支持 | `Icon` | 仅支持内置图标名称 |
 | 支持 | `AudioPlayer`、`Video` | 仅支持内联 base64 data URI，不支持外部 URL |
@@ -187,3 +189,17 @@ npm run test:browser
 ```
 
 浏览器测试使用已安装的 Edge/Chrome/Chromium；未自动发现时，设置 `PI_A2UI_BROWSER` 为浏览器可执行文件路径。测试通过临时本地 HTTP 服务加载带 Pi Web 同等关键 CSP 的沙箱 iframe，不访问外网。Web 卡片是单文件构建产物 `web/card.js`；改动其源码或官方依赖后需要重新构建。构建会检查 Pi Web 的 2 MiB 模块上限并生成第三方许可证文件。
+
+## 发布到 npm
+
+先确认 `package.json` 中的版本尚未发布，并使用 `npm login --registry=https://registry.npmjs.org/` 登录有发布权限的账号。按 npm 要求启用双因素认证。
+
+```powershell
+# 仅执行类型检查、单元测试、构建、浏览器测试和打包预览，不发布
+npm run release:check
+
+# 重新执行上述检查，通过后发布到 npm 官方仓库
+npm run release:npm
+```
+
+发布命令不会自动修改版本号或创建 Git 提交；任一步检查失败时不会发布。浏览器测试需要已安装的浏览器，可通过 `PI_A2UI_BROWSER` 指定路径。

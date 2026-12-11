@@ -363,6 +363,13 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
       const name = string(component.component, `${id}.component`);
       const allowed = componentKeys[name];
       if (!allowed) throw new Error(`Unsupported component: ${name}`);
+      if (name === "Slider" && ("minValue" in component || "maxValue" in component)) {
+        throw new Error(`${id}: Slider uses min and max, not minValue or maxValue`);
+      }
+      if (name === "Text" && component.variant !== undefined &&
+          component.variant !== "body" && component.variant !== "caption") {
+        throw new Error(`${id}: Text variant must be body or caption`);
+      }
       keys(component, ["id", "component", "weight", "@accessibility", ...(inputComponents.includes(name) ? ["@checks"] : []), ...allowed], id);
       if (options?.requireAction === false && inputComponents.includes(name)) {
         throw new Error(`${id}: actions and form inputs are not supported on display-only surfaces`);

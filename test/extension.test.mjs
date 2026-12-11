@@ -87,6 +87,25 @@ test("accepts a single createSurface message with initial state", async () => {
   assert.equal((await result).details.status, "submitted");
 });
 
+test("provides a valid slider example in the tool parameter description", () => {
+  const { tool } = setup();
+  const description = tool.parameters.properties.messages.description;
+  const example = description.slice(description.indexOf("Example slider messages: ") + "Example slider messages: ".length);
+  const surface = validateMessages(JSON.parse(example));
+  assert.deepEqual(validateAction(surface, {
+    version: "1.0", action: { name: "submit", surfaceId: "example", sourceComponentId: "submit",
+      timestamp: "2026-01-01T00:00:00.000Z", context: { number: 75 } },
+  }).action.context, { number: 75 });
+});
+
+test("provides a valid display example in the tool parameter description", async () => {
+  const { display } = setup();
+  const description = display.parameters.properties.messages.description;
+  const example = description.slice(description.indexOf("Example display messages: ") + "Example display messages: ".length);
+  const result = await display.execute("example", { messages: JSON.parse(example), fallbackText: "Summary" });
+  assert.equal(result.details.status, "rendered");
+});
+
 test("renders an informational surface without waiting for input", async () => {
   const { display, events } = setup();
   const informational = structuredClone(messages.slice(0, 2));

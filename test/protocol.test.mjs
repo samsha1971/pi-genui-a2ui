@@ -425,6 +425,22 @@ test("validates slider numbers, bounds, steps and forged overlapping bindings", 
   assert.throws(() => validateAction(validateMessages(root.form), root.submission), /overlaps/);
 });
 
+test("reports A2UI 1.0 field names for a number picker", () => {
+  const { form, submission } = inputForm({ component: "Slider", minValue: 0, maxValue: 100 }, 50);
+  const components = form[1].updateComponents.components;
+  components.push({ id: "title", component: "Text", text: "Choose a number", variant: "h2" });
+  assert.throws(() => validateMessages(form), /Slider uses min and max/);
+  const slider = components.find((component) => component.id === "input");
+  delete slider.minValue;
+  delete slider.maxValue;
+  Object.assign(slider, { min: 0, max: 100, steps: 100 });
+  assert.throws(() => validateMessages(form), /Text variant must be body or caption/);
+  delete components.find((component) => component.id === "title").variant;
+  const surface = validateMessages(form);
+  submission.action.context.value = 75;
+  assert.deepEqual(validateAction(surface, submission), submission);
+});
+
 test("validates date, time and local date-time submissions and bounds", () => {
   const cases = [
     [{ component: "DateTimeInput", min: "2024-02-01", max: "2024-03-01" }, "2024-02-29", ["2024-02-30", "2024-01-31", "2024-03-02", "12:00", 12]],

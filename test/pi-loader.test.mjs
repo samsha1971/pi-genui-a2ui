@@ -30,6 +30,12 @@ test("pi loads the local package and registers its tool and web card", async (t)
   assert.ok(session.getAllTools().some((tool) => tool.name === "a2ui_show"));
   assert.ok(session.getAllTools().some((tool) => tool.name === "a2ui_render"));
   assert.ok(session.getAllTools().some((tool) => tool.name === "a2ui_demo"));
+  const show = session.getToolDefinition("a2ui_show");
+  assert.match(show.parameters.properties.messages.description, /Example slider messages:/);
+  const display = session.getToolDefinition("a2ui_render");
+  assert.match(display.parameters.properties.messages.description, /Example display messages:/);
+  assert.match(display.description, /do not search installed packages/);
+  assert.match(session.systemPrompt, /instead of searching installed files for A2UI syntax/);
   assert.deepEqual(events, [
     { tool: "a2ui_render", entry: "./web/card.js" },
     { tool: "a2ui_show", entry: "./web/card.js" },

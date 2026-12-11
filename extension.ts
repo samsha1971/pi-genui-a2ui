@@ -4,11 +4,35 @@ import { demoMessages } from "./demo.ts";
 import { Fallback } from "./fallback.ts";
 import { CATALOG, validateAction, validateMessages } from "./protocol.ts";
 
+const sliderExample = [{
+  version: "1.0",
+  createSurface: {
+    surfaceId: "example",
+    catalogId: CATALOG,
+    dataModel: { number: 50 },
+    components: [
+      { id: "root", component: "Column", children: ["picker", "submit"] },
+      { id: "picker", component: "Slider", label: "Number", min: 0, max: 100, steps: 100, value: { "@path": "/number" } },
+      { id: "submit", component: "Button", child: "label", action: { event: { name: "submit", context: { number: { "@path": "/number" } } } } },
+      { id: "label", component: "Text", text: "Submit" },
+    ],
+  },
+}];
+
+const displayExample = [{
+  version: "1.0",
+  createSurface: {
+    surfaceId: "example",
+    catalogId: CATALOG,
+    components: [{ id: "root", component: "Text", text: "Summary" }],
+  },
+}];
+
 const parameters = Type.Object({
   messages: Type.Array(Type.Any(), {
     minItems: 1,
     maxItems: 8,
-    description: "A2UI 1.0 JSON messages: createSurface (optionally with components and dataModel), updateComponents and updateDataModel.",
+    description: `A2UI 1.0 messages: createSurface (optionally with components and dataModel), updateComponents and updateDataModel. Bind inputs to absolute @path values and initialize them in dataModel: TextField as a string, CheckBox as a boolean, ChoicePicker as an array of strings, DateTimeInput as a local date/time string and Slider as a number. ChoicePicker options use {"label":"One","value":"one"}; variant is "mutuallyExclusive" or "multipleSelection". Include submitted bindings in the Button action event context. Example slider messages: ${JSON.stringify(sliderExample)}`,
   }),
   fallbackText: Type.String({
     minLength: 1,
@@ -26,7 +50,7 @@ const displayParameters = Type.Object({
   messages: Type.Array(Type.Any(), {
     minItems: 1,
     maxItems: 8,
-    description: "A2UI 1.0 JSON messages for a display-only surface.",
+    description: `A2UI 1.0 messages for a display-only surface. Use one root component; Card uses a child ID and Column, Row and List use arrays of child IDs. Do not include form inputs or submit buttons. Example display messages: ${JSON.stringify(displayExample)}`,
   }),
   fallbackText: Type.String({
     minLength: 1,
@@ -92,12 +116,14 @@ export default function genuiA2ui(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "a2ui_render",
     label: "Display UI",
-    description: "Display an A2UI 1.0 informational card without waiting for user input. Use a2ui_show for forms and actions.",
+    description: "Display an A2UI 1.0 informational card without waiting for user input. Use the supplied instructions and example directly; do not search installed packages for A2UI syntax unless needed or requested. Use a2ui_show for forms and actions.",
     promptSnippet: "Display an informational A2UI card without asking for input.",
     promptGuidelines: [
       `a2ui_render accepts A2UI 1.0 JSON messages using catalogId ${CATALOG}, with one surface and a root component.`,
+      "For ordinary card requests, use the tool instructions and example directly instead of searching installed files for A2UI syntax.",
       "createSurface can contain components and dataModel directly; otherwise send updateComponents and updateDataModel messages.",
       'Use only Column, Row, List, Card, Tabs, Modal, Divider, Icon, Image, AudioPlayer, Video and Text. Component IDs must be simple identifiers without hyphens. Row, Column and List can use fixed child arrays or {"componentId":"item","path":"/items"} templates; bind item fields with {"@path":"name"}.',
+      'Text variant supports only "body" or "caption", not "h2".',
       'Components may include @accessibility, for example {"label":"Status"}.',
       'Use at most 4 templates with 32 items each; templates cannot be nested or reuse components. For formatting, use formatString, formatNumber, formatCurrency, formatDate or pluralize, e.g. {"@call":"formatString","args":{"value":"Hello ${/name}"}}.',
       "A Modal has trigger and content component IDs. Its trigger may contain static components or a Button; the trigger button opens the modal locally and never submits its action. Do not reuse trigger components or place templates or interactive inputs in the trigger.",
@@ -137,15 +163,19 @@ export default function genuiA2ui(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "a2ui_show",
     label: "Interactive UI",
-    description: "Show one A2UI 1.0 form or choice card and wait for one user action. Do not collect passwords or secrets. The user can cancel and respond in chat; an optional timeoutMs stops the wait.",
+    description: "Show one A2UI 1.0 form or choice card and wait for one user action. Use the supplied instructions and example directly; do not search installed packages for A2UI syntax unless needed or requested. Do not collect passwords or secrets. The user can cancel and respond in chat; an optional timeoutMs stops the wait.",
     promptSnippet: "Show an A2UI form or choice card when a visual interaction would help the user.",
     promptGuidelines: [
       `a2ui_show uses A2UI 1.0, catalogId ${CATALOG}, with one surface and a root component.`,
+      "For ordinary card requests, use the tool instructions and example directly instead of searching installed files for A2UI syntax.",
       "createSurface can contain components and dataModel directly; otherwise send updateComponents and updateDataModel messages.",
       'Use only Column, Row, List, Card, Tabs, Modal, Divider, Icon, Image, AudioPlayer, Video, Text, TextField, CheckBox, ChoicePicker, Slider, DateTimeInput and Button. Component children reference IDs. Use simple identifiers such as submitLabel for component IDs, without hyphens. Row, Column and List can use {"componentId":"item","path":"/items"} templates with relative item bindings such as {"@path":"name"}.',
       'Components may include @accessibility; ChoicePicker supports "filterable":true.',
       "Use at most 4 templates with 32 items each; templates cannot be nested, reuse components, contain inputs or buttons, or overlap input paths.",
-      'Bind input values using {"@path":"/field"}. Initialize each value with updateDataModel; ChoicePicker values are arrays of strings, Slider values are numbers, and DateTimeInput values are strings. TextField variant obscured is not supported.',
+      'Bind input values using {"@path":"/field"} and initialize them in createSurface.dataModel or updateDataModel: TextField as a string, CheckBox as a boolean, ChoicePicker as an array of strings, Slider as a number, and DateTimeInput as a local date/time string. TextField variant obscured is not supported.',
+      'ChoicePicker options are {"label":"One","value":"one"} objects; use variant "mutuallyExclusive" for single selection or "multipleSelection" for multiple selections.',
+      'For Slider use numeric "min" and "max" (max is required, min defaults to 0), not minValue or maxValue. Optional "steps" is the number of divisions: use 100 for integer values from 0 to 100. Text variant supports only "body" or "caption", not "h2".',
+      'For DateTimeInput, set enableDate and/or enableTime to true, and initialize an unset value to an empty string.',
       'Inputs may have up to 8 @checks using required, length, regex, numeric or email, e.g. {"condition":{"@call":"required","args":{"value":{"@path":"/name"}}},"message":"Name required"}. Each check must reference its own input, and every button context must include that checked input exactly once.',
       'For display formatting, use only formatString, formatNumber, formatCurrency, formatDate or pluralize. Do not use functions in action context.',
       'A Button needs a child Text and action {"event":{"name":"submit","context":{"field":{"@path":"/field"}}}}. Include every submitted value in the action context.',
