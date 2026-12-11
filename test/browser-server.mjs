@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import { demoMessages } from "../demo.ts";
 
 const paths = new Map([
   ["/", ["test/browser-fixture.html", "text/html"]],
@@ -9,6 +10,10 @@ const paths = new Map([
 ]);
 export function createFixtureServer() {
   return createServer(async (req, res) => {
+  if (req.url === "/demo.json") {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(demoMessages));
+    return;
+  }
   const entry = paths.get(req.url);
   if (!entry) {
     res.writeHead(404).end();

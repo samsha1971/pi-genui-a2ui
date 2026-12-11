@@ -9,6 +9,7 @@ const result = await build({
   format: "esm",
   platform: "browser",
   target: ["safari16.2", "chrome111", "firefox111"],
+  loader: { ".woff2": "dataurl" },
   minify: true,
   define: { "process.env.NODE_ENV": '"production"' },
   metafile: true,
@@ -31,7 +32,7 @@ const notices = [];
 for (const name of [...packages].sort()) {
   const dir = join("node_modules", ...name.split("/"));
   const files = await readdir(dir);
-  const license = files.find((file) => /^licen[cs]e(?:\..*)?$/i.test(file));
+  const license = files.find((file) => /^licen[cs]e(?:[-._].*)?$/i.test(file));
   if (!license) throw new Error(`Missing license file for bundled package ${name}`);
   const metadata = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
   notices.push(`===== ${name}@${metadata.version} =====\n${await readFile(join(dir, license), "utf8")}`);

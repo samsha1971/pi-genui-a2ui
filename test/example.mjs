@@ -9,7 +9,7 @@ export const messages = [
       surfaceId: "main",
       components: [
         { id: "root", component: "Column", children: ["title", "name", "language", "agree", "submit"] },
-        { id: "title", component: "Text", text: "Create a project" },
+        { id: "title", component: "Text", text: "Create a project", weight: 1 },
         { id: "name", component: "TextField", label: "Project name", value: { "@path": "/name" } },
         {
           id: "language", component: "ChoicePicker", label: "Language", variant: "mutuallyExclusive",
@@ -34,3 +34,134 @@ export const action = {
     context: { name: "Example", language: ["ts"], tests: true },
   },
 };
+
+export const modalMessages = [{
+  version: "1.0",
+  createSurface: {
+    surfaceId: "modal", catalogId: messages[0].createSurface.catalogId,
+    components: [
+      { id: "root", component: "Modal", trigger: "open", content: "content", "@accessibility": { label: "Example dialog" } },
+      { id: "open", component: "Button", child: "openText", action: { event: { name: "open", context: {} } } },
+      { id: "openText", component: "Text", text: "Open dialog" },
+      { id: "content", component: "Column", children: ["field", "submit"] },
+      { id: "field", component: "TextField", label: "Dialog name", value: { "@path": "/name" },
+        "@checks": [{ condition: { "@call": "required", args: { value: { "@path": "/name" } } }, message: "Dialog name is required" }] },
+      { id: "submit", component: "Button", child: "submitText", action: { event: { name: "confirm", context: { name: { "@path": "/name" } } } } },
+      { id: "submitText", component: "Text", text: "Confirm" },
+    ],
+    dataModel: { name: "Initial" },
+  },
+}];
+
+export const modalDisplayMessages = structuredClone(modalMessages);
+modalDisplayMessages[0].createSurface.components = [
+  { id: "root", component: "Modal", trigger: "open", content: "content", "@accessibility": { label: "Information dialog" } },
+  { id: "open", component: "Button", child: "openText", action: { event: { name: "open", context: {} } } },
+  { id: "openText", component: "Text", text: "Open information" },
+  { id: "content", component: "Text", text: "Information content" },
+];
+
+export const modalTextTriggerMessages = structuredClone(modalDisplayMessages);
+modalTextTriggerMessages[0].createSurface.components[1] = { id: "open", component: "Text", text: "Open with keyboard" };
+modalTextTriggerMessages[0].createSurface.components.splice(2, 1);
+
+export const modalLongMessages = structuredClone(modalDisplayMessages);
+modalLongMessages[0].createSurface.components[3].text = Array.from({ length: 60 }, (_, index) => `Line ${index + 1}`).join("\n\n");
+
+export const displayMessages = [
+  {
+    version: "1.0",
+    createSurface: { surfaceId: "info", catalogId: "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json" },
+  },
+  {
+    version: "1.0",
+    updateComponents: {
+      surfaceId: "info",
+      components: [
+        { id: "root", component: "Card", child: "tabs" },
+        { id: "tabs", component: "Tabs", tabs: [{ title: "Overview", child: "overview" }, { title: "Details", child: "details" }] },
+        { id: "overview", component: "List", children: ["heading", "separator", "icon", "image"] },
+        { id: "heading", component: "Text", text: "Project overview" },
+        { id: "separator", component: "Divider" },
+        { id: "icon", component: "Icon", name: "check" },
+        { id: "image", component: "Image", description: "Sample image", url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aZkAAAAASUVORK5CYII=" },
+        { id: "details", component: "Text", text: "More details" },
+      ],
+    },
+  },
+];
+
+export const templateMessages = [
+  { version: "1.0", createSurface: { surfaceId: "items", catalogId: messages[0].createSurface.catalogId } },
+  { version: "1.0", updateComponents: { surfaceId: "items", components: [
+    { id: "root", component: "List", children: { componentId: "row", path: "/items" } },
+    { id: "row", component: "Card", child: "content" },
+    { id: "content", component: "Column", children: ["name", "summary"] },
+    { id: "name", component: "Text", text: { "@path": "name" } },
+    { id: "summary", component: "Text", text: { "@call": "formatString", args: { value: "Count: ${count}" } } },
+  ] } },
+  { version: "1.0", updateDataModel: { surfaceId: "items", path: "/", value: {
+    items: [{ name: "Alpha", count: 2 }, { name: "Beta", count: 5 }],
+  } } },
+];
+
+export const advancedMessages = structuredClone(messages);
+advancedMessages[1].updateComponents.components[1].text = { "@call": "formatString", args: { value: "Hello ${/name}" } };
+advancedMessages[1].updateComponents.components[2]["@checks"] = [
+  { condition: { "@call": "required", args: { value: { "@path": "/name" } } }, message: "Enter a project name" },
+  { condition: { "@call": "length", args: { value: { "@path": "/name" }, min: 3 } }, message: "Use at least three characters" },
+];
+advancedMessages[1].updateComponents.components[3].filterable = true;
+advancedMessages[1].updateComponents.components[5]["@accessibility"] = {
+  label: { "@path": "/submitLabel" }, description: "Create the project",
+};
+advancedMessages[1].updateComponents.components[0].children.splice(4, 0, "priority", "date");
+advancedMessages[1].updateComponents.components.push(
+  { id: "priority", component: "Slider", label: "Priority", min: 0, max: 10, steps: 10, value: { "@path": "/priority" } },
+  { id: "date", component: "DateTimeInput", label: "Due date", enableDate: true, value: { "@path": "/date" } },
+);
+Object.assign(advancedMessages[1].updateComponents.components[5].action.event.context, {
+  priority: { "@path": "/priority" }, date: { "@path": "/date" },
+});
+Object.assign(advancedMessages[2].updateDataModel.value, { priority: 3, date: "", submitLabel: "Create project" });
+advancedMessages[1].updateComponents.components[0].children.unshift("projectList");
+advancedMessages[1].updateComponents.components.push(
+  { id: "projectList", component: "List", children: { componentId: "projectItem", path: "/projects" } },
+  { id: "projectItem", component: "Text", text: { "@path": "name" } },
+);
+advancedMessages[2].updateDataModel.value.projects = [{ name: "Existing project" }];
+export const inlineAdvancedMessages = [{
+  version: "1.0",
+  createSurface: {
+    ...advancedMessages[0].createSurface,
+    components: advancedMessages[1].updateComponents.components,
+    dataModel: advancedMessages[2].updateDataModel.value,
+  },
+}];
+
+// Short silent PCM audio and a one-frame H.264 MP4, embedded for offline tests.
+export const audioData = "data:audio/wav;base64,UklGRv////9XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgATElTVBoAAABJTkZPSVNGVA0AAABMYXZmNjEuNy4xMDAAAGRhdGH/////gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
+export const videoData = "data:video/mp4;base64,AAAAJGZ0eXBpc29tAAACAGlzb21pc282aXNvMmF2YzFtcDQxAAAC5G1vb3YAAABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAAAAAAAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAHndHJhawAAAFx0a2hkAAAAAwAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAQAAAAEAAAAAABg21kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAQAAAAAAAVcQAAAAAAC1oZGxyAAAAAAAAAAB2aWRlAAAAAAAAAAAAAAAAVmlkZW9IYW5kbGVyAAAAAS5taW5mAAAAFHZtaGQAAAABAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAADuc3RibAAAAKJzdHNkAAAAAAAAAAEAAACSYXZjMQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAQABAASAAAAEgAAAAAAAAAARVMYXZjNjEuMTkuMTAxIGxpYngyNjQAAAAAAAAAAAAAABj//wAAACxhdmNDAULACv/hABVnQsAK2nsBEAAAAwAQAAADACjxImoBAARozg/IAAAAEHBhc3AAAAABAAAAAQAAABBzdHRzAAAAAAAAAAAAAAAQc3RzYwAAAAAAAAAAAAAAFHN0c3oAAAAAAAAAAAAAAAAAAAAQc3RjbwAAAAAAAAAAAAAAKG12ZXgAAAAgdHJleAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAGF1ZHRhAAAAWW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjEuNy4xMDAAAABwbW9vZgAAABBtZmhkAAAAAAAAAAEAAABYdHJhZgAAACR0ZmhkAAAAOQAAAAEAAAAAAAADCAAAQAAAAAAOAQEAAAAAABR0ZmR0AQAAAAAAAAAAAAAAAAAAGHRydW4AAAAFAAAAAQAAAHgCAAAAAAAAFm1kYXQAAAAKZYiEOiYoAAkC4AAAAENtZnJhAAAAK3RmcmEBAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAADCAEBAQAAABBtZnJvAAAAAAAAAEM=";
+export const mediaMessages = structuredClone(messages);
+mediaMessages[1].updateComponents.components[0].children.splice(4, 0, "audio", "video");
+mediaMessages[1].updateComponents.components.push(
+  { id: "audio", component: "AudioPlayer", description: "Silent audio", url: audioData },
+  { id: "video", component: "Video", url: videoData, posterUrl: displayMessages[1].updateComponents.components[6].url },
+);
+export const mediaDisplayMessages = structuredClone(mediaMessages);
+mediaDisplayMessages[1].updateComponents.components = mediaDisplayMessages[1].updateComponents.components.filter(
+  (component) => ["root", "audio", "video"].includes(component.id),
+);
+mediaDisplayMessages[1].updateComponents.components[0].children = ["audio", "video"];
+
+displayMessages[1].updateComponents.components[2].children.push("formatted");
+displayMessages[1].updateComponents.components.push(
+  { id: "formatted", component: "Text", text: "A **bold** example with [a link](https://example.com) and ![alt text](https://example.com/a.png)." },
+  { id: "greeting", component: "Text", text: { "@call": "formatString", args: { value: "Hello ${/name}" } } },
+  { id: "number", component: "Text", text: { "@call": "formatNumber", args: { value: 1234.56, decimals: 2 } } },
+  { id: "currency", component: "Text", text: { "@call": "formatCurrency", args: { value: 1234.56, currency: "USD" } } },
+  { id: "dateText", component: "Text", text: { "@call": "formatDate", args: { value: "2025-03-09T07:05:00", format: "EEEE MMMM d yyyy HH:mm:ss" } } },
+  { id: "plural", component: "Text", text: { "@call": "pluralize", args: { value: 2, one: "apple", other: "apples" } } },
+);
+displayMessages[1].updateComponents.components[2].children.push("greeting", "number", "currency", "dateText", "plural");
+displayMessages.push({ version: "1.0", updateDataModel: { surfaceId: "info", path: "/", value: { name: "Ada" } } });
