@@ -35,27 +35,75 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 - catalog 固定为 `https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json`。
 - 组件 ID 使用不含连字符的标识符，例如 `submitLabel`。
 - `a2ui_show` 的按钮必须使用 `action.event`，并在 `context` 中显式声明需要交给模型的输入值；不需要传递数据时可省略 `context`。首次提交后卡片变为只读；取消后可在聊天中回答。可传入 `timeoutMs`（1000–3600000 毫秒）设置等待上限；超时后卡片变为只读，工具结果状态为 `timedOut`，模型可在聊天中继续询问。
-- `Icon` 只支持内置名称；图像和音视频只支持指定格式的内联 base64 data URI，单个字符串最多 8000 字符，不支持外部 URL。`Slider` 使用数字及固定数值范围：`max` 必填、`min` 默认为 0，不支持 `minValue`/`maxValue`；`steps` 表示区间的分段数，例如 0–100 取整数可设置 `steps: 100`。`DateTimeInput` 使用本地日期/时间字符串及固定边界。
-- 文本支持基础 Markdown 格式；链接和嵌入图片仅显示文本。支持 `formatString`、`formatNumber`、`formatCurrency`、`formatDate`、`pluralize` 用于显示；`formatString` 插值支持绝对路径和相对数据路径，action context 不支持函数。
+- `Icon` 支持内置名称、绑定名称和自定义 SVG 路径（包括绑定路径）；图像和音视频只支持指定格式的内联 base64 data URI，单个字符串最多 8000 字符，不支持外部 URL。媒体地址和视频封面可绑定不与输入路径重叠的绝对数据路径。`Slider` 使用数字及固定数值范围：`max` 必填、`min` 默认为 0，不支持 `minValue`/`maxValue`；`steps` 表示区间的分段数，例如 0–100 取整数可设置 `steps: 100`。`DateTimeInput` 使用本地日期/时间字符串，边界可为固定值或绝对数据路径；绑定其他输入时须在每个按钮 context 中直接包含该输入。
+- 文本支持基础 Markdown 格式；链接和嵌入图片仅显示文本。支持 `formatString`、`formatNumber`、`formatCurrency`、`formatDate`、`pluralize` 用于显示；`formatString` 插值支持绝对路径、相对路径及安全的嵌套函数。action context 和 `userMessage` 也支持安全函数表达式；此时 context 必须恰好直接绑定每个输入一次，输入绑定之间不得重叠，服务端会重新计算表达式。`userMessage` 也可为字符串或直接绑定到 context 中恰好出现一次的路径；绑定必须指向输入本身或不与输入重叠的只读数据。
 - 组件可使用 `@accessibility` 设置无障碍属性；具体属性效果取决于官方渲染器及组件。
-- 输入组件支持受限 `@checks` 校验；暂不支持其他函数、按钮校验、自定义 catalog、嵌套模板、`sendDataModel` 或密码输入。
+- 布尔表达式支持 `and`、`or`、`not` 及 `required`、`regex`、`length`、`numeric`、`email` 校验函数；输入组件和提交按钮支持受限 `@checks` 校验及逻辑组合。暂不支持 `openUrl`、自定义 catalog、`sendDataModel` 或密码输入。Pi Web 的沙箱禁止外部弹窗和外部资源网络访问。
 - 消息和 action 分别最多 48 KiB，最多 32 个组件；Pi Web 自身对卡片消息另有 64 KiB 限制。默认不超时：未设置 `timeoutMs` 时会一直等待，可通过 Pi Web 的 Stop 结束。
 
-### Google A2UI 1.0 基础组件
+### A2UI 1.0 支持清单
 
-| 状态 | 组件 | 限制 |
+✅ 表示支持或受限支持，❌ 表示不支持。✅ **不代表完整实现**，具体限制见表格及下文。
+
+#### 基础组件（18/18 受限支持）
+
+| 状态 | 组件 | 主要限制 |
 | --- | --- | --- |
-| 支持 | `Text` | `variant` 仅支持 `body`、`caption`；支持基础 Markdown，链接和嵌入图片仅显示文本 |
-| 支持 | `Image` | 仅支持 PNG、JPEG、GIF、WebP 的内联 base64 data URI |
-| 支持 | `Icon` | 仅支持内置图标名称 |
-| 支持 | `AudioPlayer`、`Video` | 仅支持内联 base64 data URI，不支持外部 URL |
-| 支持 | `Row`、`Column`、`List` | 子组件可使用固定 ID 数组或下述受限模板 |
-| 支持 | `Card`、`Tabs`、`Divider` | 可用于展示或交互卡片 |
-| 支持 | `Button` | 使用 `action.event`；`a2ui_render` 中仅限 `Modal` 触发按钮 |
-| 支持 | `TextField`、`CheckBox`、`ChoicePicker`、`Slider`、`DateTimeInput` | 仅限 `a2ui_show`，值必须绑定绝对路径；`ChoicePicker` 支持 `filterable`；不支持密码输入 |
-| 支持 | `Modal` | 在卡片内弹出；触发按钮只打开弹窗，不提交 action。详见下方限制 |
+| ✅ | `Row` | 支持固定子组件及受限模板 |
+| ✅ | `Column` | 支持固定子组件及受限模板 |
+| ✅ | `List` | 支持固定子组件及受限模板 |
+| ✅ | `Divider` | 支持展示或交互卡片 |
+| ✅ | `Card` | 支持展示或交互卡片 |
+| ✅ | `Tabs` | 支持展示或交互卡片 |
+| ✅ | `Modal` | 仅在卡片内弹出，触发按钮不提交 action |
+| ✅ | `Text` | `variant` 仅支持 `body`、`caption`；Markdown 链接和嵌入图片仅显示文本 |
+| ✅ | `Image` | 仅支持 PNG、JPEG、GIF、WebP 内联 base64 data URI |
+| ✅ | `Icon` | 支持内置名称、绑定名称和自定义 SVG 路径 |
+| ✅ | `AudioPlayer` | 仅支持内联 base64 data URI |
+| ✅ | `Video` | 仅支持内联 base64 data URI |
+| ✅ | `TextField` | 仅限交互卡片，值绑定绝对路径；不支持密码输入 |
+| ✅ | `CheckBox` | 仅限交互卡片，值绑定绝对路径 |
+| ✅ | `ChoicePicker` | 仅限交互卡片，值绑定绝对路径；支持 `filterable` |
+| ✅ | `Slider` | 仅限交互卡片，值绑定绝对路径；范围为固定数值 |
+| ✅ | `DateTimeInput` | 仅限交互卡片，值绑定绝对路径；支持受限的动态边界 |
+| ✅ | `Button` | 使用 `action.event`；`a2ui_render` 中仅限 `Modal` 触发按钮 |
 
-上述“支持”均受本节列出的协议和属性限制约束，不代表完整实现。`Chart`、`Table`、`Mermaid` 等 DSH 扩展组件不属于 Google 基础组件目录，当前也不支持。
+#### 基础函数（13/14 受限支持）
+
+| 状态 | 函数 | 用途或限制 |
+| --- | --- | --- |
+| ✅ | `required` | 必填校验 |
+| ✅ | `regex` | 正则校验，正则须符合安全子集 |
+| ✅ | `length` | 长度校验 |
+| ✅ | `numeric` | 数值校验 |
+| ✅ | `email` | 邮箱校验 |
+| ✅ | `formatString` | 字符串格式化，支持受限的嵌套表达式 |
+| ✅ | `formatNumber` | 数字格式化 |
+| ✅ | `formatCurrency` | 货币格式化 |
+| ✅ | `formatDate` | 日期格式化 |
+| ✅ | `pluralize` | 复数形式 |
+| ✅ | `and` | 逻辑与 |
+| ✅ | `or` | 逻辑或 |
+| ✅ | `not` | 逻辑非 |
+| ❌ | `openUrl` | Pi Web 沙箱不允许外部弹窗 |
+
+另支持模板系统函数 `@index`；它不计入上述 14 个基础目录函数。
+
+#### 协议和其他能力
+
+| 状态 | 能力 | 主要限制 |
+| --- | --- | --- |
+| ✅ | `createSurface`、`updateComponents`、`updateDataModel` | 每次调用仅一个 surface、最多 8 条消息 |
+| ✅ | 数据绑定、嵌套模板 | 模板仅支持只读展示，有路径、数量和展开项限制 |
+| ✅ | 输入及按钮 `@checks` | 支持受限的跨字段校验，服务端重新验证 |
+| ✅ | `action.event`、`userMessage` | 支持受限的数据绑定及安全函数表达式 |
+| ❌ | `deleteSurface` | 当前不接受此消息 |
+| ❌ | `sendDataModel` | 当前不支持 |
+| ❌ | 自定义 catalog | 仅支持官方基础 catalog |
+| ❌ | 外部媒体 URL | Pi Web 沙箱禁止外部资源网络访问 |
+| ❌ | 模板内输入和按钮 | 模板仅支持只读展示 |
+| ❌ | 密码输入 | 不应通过卡片收集密码或其他秘密 |
+| ❌ | `Chart`、`Table`、`Mermaid` | DSH 扩展组件，不属于 Google 基础目录 |
 
 ### 弹窗
 
@@ -65,13 +113,13 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 
 ### 列表模板
 
-`Row`、`Column` 和 `List` 可使用 `{"componentId":"item","path":"/items"}` 引用数组，并在模板组件中用 `{"@path":"name"}` 绑定当前项的字段。模板可包含布局和展示组件，但不能包含按钮、输入组件或嵌套模板；模板数组路径必须为绝对路径，且不能与任何输入绑定路径重叠。每个 surface 最多 4 个模板，每个数组最多 32 项；使用模板时组件之间不能重复引用。
+`Row`、`Column` 和 `List` 可使用 `{"componentId":"item","path":"/items"}` 引用数组，并在模板组件中用 `{"@path":"name"}` 绑定当前项的字段。系统函数 `{"@call":"@index"}` 返回从零开始的当前项索引，可通过 `args.offset` 设置偏移量。模板可嵌套布局和展示组件，但不能包含按钮或输入组件；外层模板数组路径必须为绝对路径，嵌套模板可相对于当前项，解析后的路径不能与任何输入绑定路径重叠。每个 surface 最多 4 个模板，每个数组最多 32 项，累计展开最多 128 项；使用模板时组件之间不能重复引用。
 
 例如，设置 `List` 的 `children` 为 `{"componentId":"item","path":"/items"}`，定义 `item` 为 `{"id":"item","component":"Text","text":{"@path":"name"}}`，并在数据模型中设置 `{"items":[{"name":"Alpha"},{"name":"Beta"}]}`，即可显示两行。
 
 ### 输入校验
 
-输入组件可使用 `@checks` 的 `required`、`length`、`regex`、`numeric` 和 `email` 函数。每项校验必须引用该组件自身的绝对值路径，最多 8 条；每个按钮的 action context 必须恰好包含一次该路径，且不能包含与其重叠的路径。正则表达式须符合 A2UI 的安全子集。浏览器会提示错误并阻止提交，扩展也会使用官方校验函数重新验证提交值。
+输入组件和提交按钮可使用 `@checks` 的 `required`、`length`、`regex`、`numeric` 和 `email` 函数，也可用 `and`、`or`、`not` 组合。每个组件最多 8 条；输入校验必须引用自身的绝对绑定路径，也可引用其他输入或不与输入路径重叠的只读数据。每个按钮的 action context 必须恰好直接包含一次它需要验证的每个输入路径，且不能包含与这些路径重叠的绑定。正则表达式须符合 A2UI 的安全子集。浏览器会提示错误或禁用按钮；扩展会使用已验证的输入和初始只读数据重新验证。
 
 例如，将以下属性添加到绑定 `/name` 的 `TextField`，并在按钮 context 中包含 `{"name":{"@path":"/name"}}`：
 

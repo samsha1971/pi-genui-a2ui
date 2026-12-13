@@ -35,6 +35,62 @@ export const action = {
   },
 };
 
+export const logicalCheckMessages = structuredClone(messages);
+logicalCheckMessages[1].updateComponents.components[5].action.event.userMessage = { "@path": "/name" };
+logicalCheckMessages[1].updateComponents.components[2]["@checks"] = [{
+  condition: { "@call": "and", args: { values: [
+    { "@call": "required", args: { value: { "@path": "/name" } } },
+    { "@call": "or", args: { values: [
+      { "@call": "length", args: { value: { "@path": "/name" }, min: 3 } },
+      { "@call": "not", args: { value: { "@call": "regex", args: { value: { "@path": "/name" }, pattern: "^[a-z]+$" } } } },
+    ] } },
+  ] } },
+  message: "Invalid combination",
+}];
+
+export const buttonCheckMessages = structuredClone(messages);
+buttonCheckMessages[2].updateDataModel.value.allowed = true;
+buttonCheckMessages[1].updateComponents.components[5]["@checks"] = [{
+  condition: { "@call": "and", args: { values: [
+    { "@call": "required", args: { value: { "@path": "/name" } } },
+    { "@path": "/tests" },
+    { "@path": "/allowed" },
+  ] } },
+  message: "Complete both fields",
+}];
+
+export const actionExpressionMessages = structuredClone(messages);
+const expressionEvent = actionExpressionMessages[1].updateComponents.components[5].action.event;
+expressionEvent.context.summary = { "@call": "formatString", args: { value: "Hello ${/name}" } };
+expressionEvent.userMessage = { "@call": "formatString", args: { value: "Hello ${/name}" } };
+
+export const dynamicIconMessages = [{
+  version: "1.0",
+  createSurface: {
+    surfaceId: "icons",
+    catalogId: messages[0].createSurface.catalogId,
+    components: [
+      { id: "root", component: "Column", children: ["literal", "dynamic", "bound", "text", "hidden"] },
+      { id: "literal", component: "Icon", name: { svgPath: "M0 0 L12 12" } },
+      { id: "dynamic", component: "Icon", name: { svgPath: { "@path": "/iconPath" } } },
+      { id: "bound", component: "Icon", name: { "@path": "/iconName" } },
+      { id: "text", component: "Text", text: "Logical visibility", "@accessibility": {
+        hidden: { "@call": "and", args: { values: [{ "@path": "/hide" }, { "@call": "not", args: { value: false } }] } },
+      } },
+      { id: "hidden", component: "Text", text: "Hidden from assistive technology", "@accessibility": {
+        hidden: { "@call": "and", args: { values: [
+          { "@call": "required", args: { value: { "@path": "/email" } } },
+          { "@call": "email", args: { value: { "@path": "/email" } } },
+          { "@call": "regex", args: { value: { "@path": "/email" }, pattern: "^.+@.+$" } },
+          { "@call": "length", args: { value: { "@path": "/email" }, min: 3 } },
+          { "@call": "numeric", args: { value: { "@path": "/count" }, min: 1 } },
+        ] } },
+      } },
+    ],
+    dataModel: { iconPath: "M1 1 L10 10", iconName: "check", hide: false, email: "a@example.com", count: 2 },
+  },
+}];
+
 export const modalMessages = [{
   version: "1.0",
   createSurface: {
@@ -107,12 +163,31 @@ export const templateMessages = [
   { version: "1.0", updateComponents: { surfaceId: "items", components: [
     { id: "root", component: "List", children: { componentId: "row", path: "/items" } },
     { id: "row", component: "Card", child: "content" },
-    { id: "content", component: "Column", children: ["name", "summary"] },
+    { id: "content", component: "Column", children: ["name", "summary", "index", "offsetIndex"] },
     { id: "name", component: "Text", text: { "@path": "name" } },
     { id: "summary", component: "Text", text: { "@call": "formatString", args: { value: "Count: ${count}" } } },
+    { id: "index", component: "Text", text: { "@call": "formatNumber", args: { value: { "@call": "@index" } } } },
+    { id: "offsetIndex", component: "Text", text: { "@call": "formatNumber", args: { value: { "@call": "@index", args: { offset: 10 } } } } },
   ] } },
   { version: "1.0", updateDataModel: { surfaceId: "items", path: "/", value: {
     items: [{ name: "Alpha", count: 2 }, { name: "Beta", count: 5 }],
+  } } },
+];
+
+export const nestedTemplateMessages = [
+  { version: "1.0", createSurface: { surfaceId: "groups", catalogId: messages[0].createSurface.catalogId } },
+  { version: "1.0", updateComponents: { surfaceId: "groups", components: [
+    { id: "root", component: "List", children: { componentId: "group", path: "/groups" } },
+    { id: "group", component: "Column", children: ["groupName", "items"] },
+    { id: "groupName", component: "Text", text: { "@path": "name" } },
+    { id: "items", component: "List", children: { componentId: "item", path: "items" } },
+    { id: "item", component: "Row", children: ["itemName", "itemIndex"] },
+    { id: "itemName", component: "Text", text: { "@path": "name" } },
+    { id: "itemIndex", component: "Text", text: { "@call": "formatNumber", args: { value: { "@call": "@index" } } } },
+  ] } },
+  { version: "1.0", updateDataModel: { surfaceId: "groups", path: "/", value: {
+    groups: [{ name: "First group", items: [{ name: "Alpha" }, { name: "Beta" }] },
+      { name: "Second group", items: [{ name: "Gamma" }] }],
   } } },
 ];
 
@@ -129,12 +204,12 @@ advancedMessages[1].updateComponents.components[5]["@accessibility"] = {
 advancedMessages[1].updateComponents.components[0].children.splice(4, 0, "priority", "date");
 advancedMessages[1].updateComponents.components.push(
   { id: "priority", component: "Slider", label: "Priority", min: 0, max: 10, steps: 10, value: { "@path": "/priority" } },
-  { id: "date", component: "DateTimeInput", label: "Due date", enableDate: true, value: { "@path": "/date" } },
+  { id: "date", component: "DateTimeInput", label: "Due date", enableDate: true, value: { "@path": "/date" }, min: { "@path": "/earliest" } },
 );
 Object.assign(advancedMessages[1].updateComponents.components[5].action.event.context, {
   priority: { "@path": "/priority" }, date: { "@path": "/date" },
 });
-Object.assign(advancedMessages[2].updateDataModel.value, { priority: 3, date: "", submitLabel: "Create project" });
+Object.assign(advancedMessages[2].updateDataModel.value, { priority: 3, date: "", earliest: "2030-01-01", submitLabel: "Create project" });
 advancedMessages[1].updateComponents.components[0].children.unshift("projectList");
 advancedMessages[1].updateComponents.components.push(
   { id: "projectList", component: "List", children: { componentId: "projectItem", path: "/projects" } },
@@ -165,6 +240,19 @@ mediaDisplayMessages[1].updateComponents.components = mediaDisplayMessages[1].up
 );
 mediaDisplayMessages[1].updateComponents.components[0].children = ["audio", "video"];
 
+export const dynamicMediaMessages = structuredClone(mediaDisplayMessages);
+dynamicMediaMessages[1].updateComponents.components[0].children.push("boundImage");
+dynamicMediaMessages[1].updateComponents.components.find((component) => component.id === "audio").url = { "@path": "/media/audio" };
+Object.assign(dynamicMediaMessages[1].updateComponents.components.find((component) => component.id === "video"), {
+  url: { "@path": "/media/video" }, posterUrl: { "@path": "/media/image" },
+});
+dynamicMediaMessages[1].updateComponents.components.push({
+  id: "boundImage", component: "Image", description: "Bound image", url: { "@path": "/media/image" },
+});
+dynamicMediaMessages[2].updateDataModel.value.media = {
+  image: displayMessages[1].updateComponents.components[6].url, audio: audioData, video: videoData,
+};
+
 displayMessages[1].updateComponents.components[2].children.push("formatted");
 displayMessages[1].updateComponents.components.push(
   { id: "formatted", component: "Text", text: "A **bold** example with [a link](https://example.com) and ![alt text](https://example.com/a.png)." },
@@ -173,6 +261,9 @@ displayMessages[1].updateComponents.components.push(
   { id: "currency", component: "Text", text: { "@call": "formatCurrency", args: { value: 1234.56, currency: "USD" } } },
   { id: "dateText", component: "Text", text: { "@call": "formatDate", args: { value: "2025-03-09T07:05:00", format: "EEEE MMMM d yyyy HH:mm:ss" } } },
   { id: "plural", component: "Text", text: { "@call": "pluralize", args: { value: 2, one: "apple", other: "apples" } } },
+  { id: "nestedFormat", component: "Text", text: { "@call": "formatString", args: {
+    value: "Nested: ${formatNumber(value:1234.56, decimals:2)}",
+  } } },
 );
-displayMessages[1].updateComponents.components[2].children.push("greeting", "number", "currency", "dateText", "plural");
+displayMessages[1].updateComponents.components[2].children.push("greeting", "number", "currency", "dateText", "plural", "nestedFormat");
 displayMessages.push({ version: "1.0", updateDataModel: { surfaceId: "info", path: "/", value: { name: "Ada" } } });

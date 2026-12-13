@@ -1,13 +1,17 @@
 import { MessageProcessor } from "@a2ui/web_core";
-import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
+import { getValue } from "@a2ui/web_core/reactivity";
+import { DataContext } from "@a2ui/web_core/resolution";
+import { DataModel } from "@a2ui/web_core/state";
 import { ActionMessageSchema } from "@a2ui/web_core/v1_0";
 import { checkInput, parseInputChecks, type InputCheck } from "./checks.ts";
+import { isAllowedFunction, safeCatalog, validateFormatString, validatePath, validateRegexPattern } from "./expressions.ts";
 
 export const CATALOG = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
 const MAX_BYTES = 48 * 1024;
 const MAX_COMPONENTS = 32;
 const MAX_TEMPLATES = 4;
 const MAX_TEMPLATE_ITEMS = 32;
+const MAX_EXPANDED_TEMPLATE_ITEMS = 128;
 const componentKeys: Record<string, readonly string[]> = {
   Column: ["children", "justify", "align"],
   Row: ["children", "justify", "align"],
@@ -29,17 +33,18 @@ const componentKeys: Record<string, readonly string[]> = {
   Button: ["child", "variant", "action"],
 };
 const inputComponents = ["TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"];
-const formattingFunctions = new Set(["formatString", "formatNumber", "formatCurrency", "formatDate", "pluralize"]);
-const validationFunctions = new Set(["required", "regex", "length", "numeric", "email"]);
-
 type JsonObject = Record<string, unknown>;
-export type AllowedAction = { name: string; context: JsonObject };
+type DateBound = { value: unknown; inputPath?: string };
+type DateBounds = { min?: DateBound; max?: DateBound };
+export type AllowedAction = { name: string; context: JsonObject; checks: InputCheck[]; userMessage?: string | { contextKey: string } | { expression: JsonObject } };
 export type ValidatedSurface = {
   messages: unknown[];
   surfaceId: string;
   actions: Map<string, AllowedAction>;
   inputs: Map<string, JsonObject>;
   checks: Map<string, InputCheck[]>;
+  staticValues: Map<string, unknown>;
+  dateBounds: Map<string, DateBounds>;
 };
 
 function object(value: unknown, where: string): JsonObject {
@@ -47,6 +52,10 @@ function object(value: unknown, where: string): JsonObject {
     throw new Error(`${where} must be an object`);
   }
   return value as JsonObject;
+}
+
+function isFunctionCall(value: unknown): value is JsonObject {
+  return !!value && typeof value === "object" && !Array.isArray(value) && "@call" in value;
 }
 
 function keys(value: JsonObject, allowed: readonly string[], where: string): void {
@@ -60,16 +69,6 @@ function string(value: unknown, where: string): string {
   return value;
 }
 
-function validatePath(value: unknown, allowRelative = false): void {
-  if (typeof value !== "string" || !value || (!allowRelative && !value.startsWith("/")) || value.length > 256) {
-    throw new Error(`Bindings must use ${allowRelative ? "a" : "an absolute"} JSON pointer of at most 256 characters`);
-  }
-  const segments = value.split("/").map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
-  if (segments.some((part) => ["__proto__", "prototype", "constructor"].includes(part))) {
-    throw new Error("Binding contains a forbidden path segment");
-  }
-}
-
 function pathsOverlap(left: string, right: string): boolean {
   const segments = (path: string) => path.split("/").filter(Boolean).map((part) => {
     const decoded = part.replace(/~1/g, "/").replace(/~0/g, "~");
@@ -79,18 +78,8 @@ function pathsOverlap(left: string, right: string): boolean {
   return a.slice(0, Math.min(a.length, b.length)).every((part, index) => part === b[index]);
 }
 
-function validateFormatString(value: string, allowRelative: boolean): void {
-  let start = value.indexOf("${");
-  while (start !== -1) {
-    const end = value.indexOf("}", start + 2);
-    if (end === -1) throw new Error("Invalid formatString interpolation");
-    validatePath(value.slice(start + 2, end), allowRelative);
-    start = value.indexOf("${", end + 1);
-  }
-}
-
-function safeJson(value: unknown, depth = 0, userInput = false, allowFormatting = false, allowInterpolation = false, allowRelative = false, inChecks = false): void {
-  if (depth > 12) throw new Error("JSON nesting exceeds 12 levels");
+function safeJson(value: unknown, depth = 0, userInput = false, allowFormatting = false, allowInterpolation = false, allowRelative = false): void {
+  if (depth > 24) throw new Error("JSON nesting exceeds 24 levels");
   if (typeof value === "string") {
     if (value.length > 8000 || (!userInput && value.includes("${") && !allowInterpolation)) throw new Error("Text is too long or contains an unsupported expression");
     if (allowInterpolation) validateFormatString(value, allowRelative);
@@ -99,22 +88,22 @@ function safeJson(value: unknown, depth = 0, userInput = false, allowFormatting 
   if (value === null || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) return;
   if (Array.isArray(value)) {
     if (value.length > 128) throw new Error("Array exceeds 128 items");
-    for (const item of value) safeJson(item, depth + 1, userInput, allowFormatting, false, allowRelative, inChecks);
+    for (const item of value) safeJson(item, depth + 1, userInput, allowFormatting, false, allowRelative);
     return;
   }
   const record = object(value, "JSON value");
   if (Object.keys(record).length > 128) throw new Error("Object exceeds 128 properties");
   if (Object.prototype.hasOwnProperty.call(record, "@call")) {
-    if (!allowFormatting || typeof record["@call"] !== "string" ||
-        !(formattingFunctions.has(record["@call"]) || (inChecks && validationFunctions.has(record["@call"])))) {
+    if (!allowFormatting || typeof record["@call"] !== "string" || !isAllowedFunction(record["@call"])) {
       throw new Error("Unsupported A2UI function");
     }
     keys(record, ["@call", "args"], "function call");
-    const args = object(record.args, "function arguments");
+    const args = record["@call"] === "@index" && record.args === undefined ? {} : object(record.args, "function arguments");
+    if (record["@call"] === "regex") validateRegexPattern(args.pattern);
     if (Object.keys(args).length > 128) throw new Error("Object exceeds 128 properties");
     for (const [key, item] of Object.entries(args)) {
       if (["__proto__", "prototype", "constructor"].includes(key) || key.startsWith("@")) throw new Error(`Unsupported JSON property: ${key}`);
-      safeJson(item, depth + 2, userInput, allowFormatting, record["@call"] === "formatString" && key === "value", allowRelative, inChecks);
+      safeJson(item, depth + 2, userInput, allowFormatting, record["@call"] === "formatString" && key === "value", allowRelative);
     }
     return;
   }
@@ -125,7 +114,7 @@ function safeJson(value: unknown, depth = 0, userInput = false, allowFormatting 
       throw new Error(`Unsupported JSON property: ${key}`);
     }
     if (key === "@path") validatePath(item, allowRelative);
-    safeJson(item, depth + 1, userInput, allowFormatting, false, allowRelative, inChecks || key === "@checks");
+    safeJson(item, depth + 1, userInput, allowFormatting, false, allowRelative);
   }
 }
 
@@ -206,6 +195,16 @@ function validateMedia(value: unknown, id: string, kind: "audio" | "video"): voi
   if (!valid[match[1]]) throw new Error(`${id}: ${kind} does not match its declared format`);
 }
 
+function validateMediaProperty(value: unknown, id: string, kind: "image" | "audio" | "video"): void {
+  if (typeof value === "object" && value !== null) {
+    binding(value, `${id}.${kind}`);
+  } else if (kind === "image") {
+    validateImage(value, id);
+  } else {
+    validateMedia(value, id, kind);
+  }
+}
+
 function validateInputDefinition(component: JsonObject, id: string): void {
   if (component.component === "Slider") {
     const min = component.min === undefined ? 0 : component.min;
@@ -221,11 +220,23 @@ function validateInputDefinition(component: JsonObject, id: string): void {
     if ((component.enableDate !== undefined && typeof component.enableDate !== "boolean") ||
         (component.enableTime !== undefined && typeof component.enableTime !== "boolean")) throw new Error(`${id}: invalid date/time mode`);
     const mode = dateTimeMode(component);
-    const min = component.min === undefined ? undefined : dateTimeNumber(component.min, mode);
-    const max = component.max === undefined ? undefined : dateTimeNumber(component.max, mode);
-    if ((component.min !== undefined && min === undefined) || (component.max !== undefined && max === undefined) ||
+    const min = typeof component.min === "object" ? undefined : dateTimeNumber(component.min, mode);
+    const max = typeof component.max === "object" ? undefined : dateTimeNumber(component.max, mode);
+    if ((component.min !== undefined && typeof component.min !== "object" && min === undefined) ||
+        (component.max !== undefined && typeof component.max !== "object" && max === undefined) ||
         (min !== undefined && max !== undefined && min > max)) throw new Error(`${id}: invalid date/time bounds`);
+    if (component.min !== undefined && typeof component.min === "object") binding(component.min, `${id}.min`);
+    if (component.max !== undefined && typeof component.max === "object") binding(component.max, `${id}.max`);
   }
+}
+
+function dateBoundNumber(bound: DateBound | undefined, mode: "date" | "time" | "datetime", getInput: (path: string) => unknown): number | undefined {
+  if (!bound) return undefined;
+  const value = bound.inputPath ? getInput(bound.inputPath) : bound.value;
+  if (value === undefined || value === null || value === "") return undefined;
+  const result = dateTimeNumber(value, mode);
+  if (result === undefined) throw new Error("Invalid date/time bounds");
+  return result;
 }
 
 function modalTriggerButtons(components: Map<string, JsonObject>): Set<string> {
@@ -295,7 +306,7 @@ function validateTemplates(
         const template = object(component.children, `${id}.children`);
         keys(template, ["componentId", "path"], `${id}.children`);
         const componentId = string(template.componentId, `${id}.children.componentId`);
-        validatePath(template.path);
+        validatePath(template.path, true);
         const path = string(template.path, `${id}.children.path`);
         templates.set(id, { componentId, path });
         refs = [componentId];
@@ -323,7 +334,7 @@ function validateTemplates(
     if (visited.has(id)) return;
     const component = components.get(id);
     if (!component) throw new Error(`Unknown component: ${id}`);
-    if (insideTemplate && templates.has(id)) throw new Error("Nested templates are not supported");
+    if (!insideTemplate && templates.has(id)) validatePath(templates.get(id)?.path);
     if (insideTemplate && (component.component === "Button" || inputComponents.includes(String(component.component)))) {
       throw new Error("Template children cannot contain actions or form inputs");
     }
@@ -334,17 +345,29 @@ function validateTemplates(
   }
   visit("root", false);
   for (const id of components.keys()) visit(id, false);
-  for (const { path } of templates.values()) {
-    for (const inputPath of inputs.keys()) {
-      if (pathsOverlap(path, inputPath)) {
-        throw new Error(`Template ${path} cannot overlap an input binding`);
+  let expanded = 0;
+  function visitItems(id: string, contextPath: string): void {
+    const template = templates.get(id);
+    if (template) {
+      const path = DataModel.resolvePath(template.path, contextPath);
+      for (const inputPath of inputs.keys()) {
+        if (pathsOverlap(path, inputPath)) throw new Error(`Template ${path} cannot overlap an input binding`);
       }
+      const items = getData(path);
+      if (items === undefined) return;
+      if (!Array.isArray(items) || items.length > MAX_TEMPLATE_ITEMS) {
+        throw new Error(`Template ${path} must reference an array of at most ${MAX_TEMPLATE_ITEMS} items`);
+      }
+      expanded += items.length;
+      if (expanded > MAX_EXPANDED_TEMPLATE_ITEMS) throw new Error(`Surface exceeds ${MAX_EXPANDED_TEMPLATE_ITEMS} expanded template items`);
+      for (let index = 0; index < items.length; index++) {
+        visitItems(template.componentId, DataModel.resolvePath(String(index), path));
+      }
+      return;
     }
-    const items = getData(path);
-    if (items !== undefined && (!Array.isArray(items) || items.length > MAX_TEMPLATE_ITEMS)) {
-      throw new Error(`Template ${path} must reference an array of at most ${MAX_TEMPLATE_ITEMS} items`);
-    }
+    for (const child of children.get(id) ?? []) visitItems(child, contextPath);
   }
+  visitItems("root", "/");
 }
 
 export function validateMessages(value: unknown, options?: { requireAction?: boolean }): ValidatedSurface {
@@ -370,17 +393,19 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
           component.variant !== "body" && component.variant !== "caption") {
         throw new Error(`${id}: Text variant must be body or caption`);
       }
-      keys(component, ["id", "component", "weight", "@accessibility", ...(inputComponents.includes(name) ? ["@checks"] : []), ...allowed], id);
+      keys(component, ["id", "component", "weight", "@accessibility", ...(inputComponents.includes(name) || name === "Button" ? ["@checks"] : []), ...allowed], id);
       if (options?.requireAction === false && inputComponents.includes(name)) {
         throw new Error(`${id}: actions and form inputs are not supported on display-only surfaces`);
       }
       if (name === "Button") seenButtons.add(id);
-      if (name === "Icon" && typeof component.name !== "string") throw new Error(`${id}: only built-in icon names are supported`);
-      if (name === "Image") validateImage(component.url, id);
-      if (name === "AudioPlayer") validateMedia(component.url, id, "audio");
+      if (name === "Icon" && component.name && typeof component.name === "object" && "svgPath" in component.name) {
+        keys(object(component.name, `${id}.name`), ["svgPath"], `${id}.name`);
+      }
+      if (name === "Image") validateMediaProperty(component.url, id, "image");
+      if (name === "AudioPlayer") validateMediaProperty(component.url, id, "audio");
       if (name === "Video") {
-        validateMedia(component.url, id, "video");
-        if (component.posterUrl !== undefined) validateImage(component.posterUrl, id);
+        validateMediaProperty(component.url, id, "video");
+        if (component.posterUrl !== undefined) validateMediaProperty(component.posterUrl, id, "image");
       }
       if (inputComponents.includes(name)) {
         const path = binding(component.value, `${id}.value`);
@@ -389,14 +414,21 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
       }
       if (name === "TextField" && component.variant === "obscured") throw new Error("Sensitive or obscured inputs are not supported");
       if (name === "Button") {
+        if (component["@checks"] !== undefined) parseInputChecks(component["@checks"]);
         const action = object(component.action, `${id}.action`);
         keys(action, ["event"], `${id}.action`);
         const event = object(action.event, `${id}.action.event`);
-        keys(event, ["name", "context"], `${id}.action.event`);
+        keys(event, ["name", "context", "userMessage"], `${id}.action.event`);
         string(event.name, `${id}.action.event.name`);
         if (event.context !== undefined) {
-          object(event.context, `${id}.action.event.context`);
-          safeJson(event.context);
+          const context = object(event.context, `${id}.action.event.context`);
+          for (const value of Object.values(context)) {
+            safeJson(value, 0, false, isFunctionCall(value));
+          }
+        }
+        if (event.userMessage !== undefined && typeof event.userMessage !== "string") {
+          if (isFunctionCall(event.userMessage)) safeJson(event.userMessage, 0, false, true);
+          else binding(event.userMessage, `${id}.action.event.userMessage`);
         }
       }
       components.set(id, component);
@@ -442,17 +474,38 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
   const actions = new Map<string, AllowedAction>();
   const inputs = new Map<string, JsonObject>();
   const checks = new Map<string, InputCheck[]>();
+  const staticValues = new Map<string, unknown>();
+  const dateBounds = new Map<string, DateBounds>();
   for (const [id, component] of components) {
     if (options?.requireAction === false &&
         ((component.component === "Button" && !triggerButtons.has(id)) || inputComponents.includes(String(component.component)))) {
       throw new Error(`${id}: actions and form inputs are not supported on display-only surfaces`);
     }
     if (component.component === "Button") {
-      if (triggerButtons.has(id)) continue;
+      if (triggerButtons.has(id)) {
+        if (component["@checks"] !== undefined) throw new Error("Modal trigger buttons cannot have checks");
+        continue;
+      }
       const event = object(object(component.action, "action").event, "event");
+      const context = event.context === undefined ? {} : object(event.context, "event.context");
+      let userMessage: AllowedAction["userMessage"];
+      if (typeof event.userMessage === "string") {
+        userMessage = event.userMessage;
+      } else if (isFunctionCall(event.userMessage)) {
+        userMessage = { expression: event.userMessage };
+      } else if (event.userMessage !== undefined) {
+        const path = binding(event.userMessage, "action.event.userMessage");
+        const contextKeys = Object.entries(context).filter(([, value]) =>
+          value && typeof value === "object" && !Array.isArray(value) &&
+          "@path" in value && binding(value, "action context") === path).map(([key]) => key);
+        if (contextKeys.length !== 1) throw new Error("Action userMessage binding must appear exactly once in context");
+        userMessage = { contextKey: contextKeys[0] };
+      }
       actions.set(id, {
         name: string(event.name, "event.name"),
-        context: event.context === undefined ? {} : object(event.context, "event.context"),
+        context,
+        checks: component["@checks"] === undefined ? [] : parseInputChecks(component["@checks"]),
+        userMessage,
       });
     } else if (inputComponents.includes(String(component.component))) {
       const path = binding(component.value, `${id}.value`);
@@ -465,32 +518,118 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
     }
   }
   if (options?.requireAction !== false && !actions.size) throw new Error("At least one Button with an event action is required");
+  const inputChecks = [...checks.values()].flat();
   for (const action of actions.values()) {
     const paths = Object.values(action.context).flatMap((value) => {
       if (!value || typeof value !== "object" || Array.isArray(value) || !("@path" in value)) return [];
       return [binding(value, "action context")];
     });
-    for (const checkedPath of checks.keys()) {
+    if (typeof action.userMessage === "object" && "contextKey" in action.userMessage) {
+      const path = binding(action.context[action.userMessage.contextKey], "action userMessage");
+      if (!inputs.has(path) && [...inputs.keys()].some((inputPath) => pathsOverlap(path, inputPath))) {
+        throw new Error(`Action userMessage path ${path} overlaps an input binding`);
+      }
+    }
+    const checkedPaths = new Set([...inputChecks, ...action.checks].flatMap((check) => check.paths));
+    for (const checkedPath of checkedPaths) {
+      if (!inputs.has(checkedPath)) {
+        if ([...inputs.keys()].some((inputPath) => pathsOverlap(checkedPath, inputPath))) {
+          throw new Error(`Checked path ${checkedPath} overlaps an input binding`);
+        }
+        continue;
+      }
       if (paths.filter((path) => path === checkedPath).length !== 1 ||
           paths.some((path) => path !== checkedPath && pathsOverlap(path, checkedPath))) {
         throw new Error(`Each action must include checked input ${checkedPath} exactly once without overlapping bindings`);
       }
     }
+    const hasExpressions = Object.values(action.context).some(isFunctionCall) ||
+      (typeof action.userMessage === "object" && "expression" in action.userMessage);
+    if (hasExpressions) {
+      for (const inputPath of inputs.keys()) {
+        if (paths.filter((path) => path === inputPath).length !== 1 ||
+            paths.some((path) => path !== inputPath && pathsOverlap(path, inputPath)) ||
+            [...inputs.keys()].some((other) => other !== inputPath && pathsOverlap(other, inputPath))) {
+          throw new Error(`Action expressions require each input ${inputPath} exactly once without overlapping bindings`);
+        }
+      }
+    }
   }
-  const processor = new MessageProcessor([basicCatalog]);
+  const processor = new MessageProcessor([safeCatalog]);
   try {
     const errors = processor.processMessagesWithErrors(value);
     if (errors.length) throw new Error(`Invalid A2UI: ${JSON.stringify(errors[0])}`);
+    const model = processor.getSurfaces().get(surfaceId);
+    if (!model) throw new Error("A2UI surface was not created");
+    for (const check of [...inputChecks, ...[...actions.values()].flatMap((action) => action.checks)]) {
+      for (const path of check.paths) {
+        if (!inputs.has(path)) staticValues.set(path, model.dataModel.get(path));
+      }
+    }
+    for (const action of actions.values()) {
+      if (typeof action.userMessage === "object" && "contextKey" in action.userMessage) {
+        const path = binding(action.context[action.userMessage.contextKey], "action userMessage");
+        if (!inputs.has(path)) staticValues.set(path, model.dataModel.get(path));
+      }
+    }
     if ([...components.values()].some((component) =>
       ["Column", "Row", "List"].includes(String(component.component)) && !Array.isArray(component.children))) {
-      const model = processor.getSurfaces().get(surfaceId);
-      if (!model) throw new Error("A2UI surface was not created");
       validateTemplates(components, inputs, (path) => model.dataModel.get(path));
+    }
+    for (const [id, component] of components) {
+      const properties: [unknown, "image" | "audio" | "video"][] = [];
+      if (component.component === "Image") properties.push([component.url, "image"]);
+      if (component.component === "AudioPlayer") properties.push([component.url, "audio"]);
+      if (component.component === "Video") {
+        properties.push([component.url, "video"]);
+        if (component.posterUrl !== undefined) properties.push([component.posterUrl, "image"]);
+      }
+      for (const [definition, kind] of properties) {
+        if (!definition || typeof definition !== "object") continue;
+        const path = binding(definition, `${id}.${kind}`);
+        if ([...inputs.keys()].some((inputPath) => pathsOverlap(path, inputPath))) {
+          throw new Error(`Media binding ${path} cannot overlap an input binding`);
+        }
+        const resolved = model.dataModel.get(path);
+        if (kind === "image") validateImage(resolved, id);
+        else validateMedia(resolved, id, kind);
+      }
+    }
+    for (const [path, input] of inputs) {
+      if (input.component !== "DateTimeInput") continue;
+      const bounds: DateBounds = {};
+      for (const key of ["min", "max"] as const) {
+        const definition = input[key];
+        if (definition === undefined) continue;
+        if (typeof definition !== "object" || definition === null) {
+          bounds[key] = { value: definition };
+          continue;
+        }
+        const boundPath = binding(definition, `DateTimeInput.${key}`);
+        const overlapping = [...inputs.keys()].filter((inputPath) => pathsOverlap(boundPath, inputPath));
+        if (overlapping.some((inputPath) => inputPath !== boundPath)) throw new Error(`Date/time bound ${boundPath} overlaps an input binding`);
+        const initial = model.dataModel.get(boundPath);
+        bounds[key] = { value: initial, inputPath: overlapping.length ? boundPath : undefined };
+        if (overlapping.length) {
+          for (const action of actions.values()) {
+            const matches = Object.values(action.context).filter((item) =>
+              item && typeof item === "object" && !Array.isArray(item) && "@path" in item &&
+              binding(item, "action context") === boundPath);
+            if (matches.length !== 1) throw new Error(`Each action must include date/time bound ${boundPath} exactly once`);
+          }
+        }
+      }
+      const mode = dateTimeMode(input);
+      const getInitial = (inputPath: string): unknown => model.dataModel.get(inputPath);
+      const min = dateBoundNumber(bounds.min, mode, getInitial);
+      const max = dateBoundNumber(bounds.max, mode, getInitial);
+      if (min !== undefined && max !== undefined && min > max) throw new Error("Invalid date/time bounds");
+      dateBounds.set(path, bounds);
     }
   } finally {
     processor.dispose();
   }
-  return { messages: value, surfaceId, actions, inputs, checks };
+  return { messages: value, surfaceId, actions, inputs, checks, staticValues, dateBounds };
 }
 
 export function validateAction(surface: ValidatedSurface, value: unknown): unknown {
@@ -498,21 +637,25 @@ export function validateAction(surface: ValidatedSurface, value: unknown): unkno
   if (Buffer.byteLength(JSON.stringify(value), "utf8") > MAX_BYTES) throw new Error("Action exceeds 48 KiB");
   const envelope = object(value, "action message");
   keys(envelope, ["version", "action"], "action message");
-  keys(object(envelope.action, "action"), ["name", "surfaceId", "sourceComponentId", "timestamp", "context"], "action");
+  keys(object(envelope.action, "action"), ["name", "surfaceId", "sourceComponentId", "timestamp", "context", "userMessage"], "action");
   const parsed = ActionMessageSchema.safeParse(value);
   if (!parsed.success) throw new Error(`Invalid A2UI action: ${parsed.error.message}`);
   const action = parsed.data.action;
   const expected = surface.actions.get(action.sourceComponentId);
   if (action.surfaceId !== surface.surfaceId || !expected || action.name !== expected.name) throw new Error("Action does not match an allowed button");
-  if (action.metadata || action.userMessage) throw new Error("Action metadata and userMessage are not supported");
+  if (action.metadata) throw new Error("Action metadata is not supported");
   if (Number.isNaN(Date.parse(action.timestamp))) throw new Error("Action timestamp is invalid");
   const expectedKeys = Object.keys(expected.context).sort();
   if (JSON.stringify(Object.keys(action.context).sort()) !== JSON.stringify(expectedKeys)) throw new Error("Action context keys do not match the button");
+  const valuesByPath = new Map<string, unknown>();
+  const keysByPath = new Map<string, string>();
   for (const key of expectedKeys) {
     const spec = expected.context[key];
     const actual = action.context[key];
     if (spec && typeof spec === "object" && !Array.isArray(spec) && "@path" in spec) {
       const path = binding(spec, `context.${key}`);
+      valuesByPath.set(path, actual);
+      keysByPath.set(path, key);
       const input = surface.inputs.get(path);
       if ([...surface.inputs].some(([inputPath, component]) =>
         ["Slider", "DateTimeInput"].includes(String(component.component)) &&
@@ -542,22 +685,87 @@ export function validateAction(surface: ValidatedSurface, value: unknown): unkno
           }
         }
       }
-      if (input?.component === "DateTimeInput") {
-        const mode = dateTimeMode(input);
-        const date = dateTimeNumber(actual, mode);
-        const min = input.min === undefined ? undefined : dateTimeNumber(input.min, mode);
-        const max = input.max === undefined ? undefined : dateTimeNumber(input.max, mode);
-        if (actual !== "" && (date === undefined || (min !== undefined && date < min) || (max !== undefined && date > max))) {
-          throw new Error(`Invalid date/time value for ${key}`);
-        }
-      }
-      for (const check of surface.checks.get(path) ?? []) {
-        const error = checkInput(check, actual);
-        if (error !== undefined) throw new Error(`Invalid input for ${key}: ${error}`);
-      }
-    } else if (JSON.stringify(spec) !== JSON.stringify(actual)) {
+    } else if (!isFunctionCall(spec) && JSON.stringify(spec) !== JSON.stringify(actual)) {
       throw new Error(`Action context value ${key} does not match its definition`);
     }
   }
+  const getCheckedValue = (path: string): unknown => {
+    if (surface.staticValues.has(path)) return surface.staticValues.get(path);
+    if (!valuesByPath.has(path)) throw new Error(`Missing checked input ${path}`);
+    return valuesByPath.get(path);
+  };
+  for (const [path, bounds] of surface.dateBounds) {
+    if (!valuesByPath.has(path)) continue;
+    const input = surface.inputs.get(path);
+    if (!input) throw new Error(`Missing date/time input ${path}`);
+    const actual = getCheckedValue(path);
+    const mode = dateTimeMode(input);
+    const date = dateTimeNumber(actual, mode);
+    const min = dateBoundNumber(bounds.min, mode, getCheckedValue);
+    const max = dateBoundNumber(bounds.max, mode, getCheckedValue);
+    if ((min !== undefined && max !== undefined && min > max) ||
+        (actual !== "" && (date === undefined || (min !== undefined && date < min) || (max !== undefined && date > max)))) {
+      throw new Error(`Invalid date/time value for ${keysByPath.get(path)}`);
+    }
+  }
+  for (const [path, checks] of surface.checks) {
+    for (const check of checks) {
+      const error = checkInput(check, getCheckedValue);
+      if (error !== undefined) throw new Error(`Invalid input for ${keysByPath.get(path)}: ${error}`);
+    }
+  }
+  for (const check of expected.checks) {
+    const error = checkInput(check, getCheckedValue);
+    if (error !== undefined) throw new Error(`Invalid button check: ${error}`);
+  }
+  const expressions = Object.entries(expected.context).filter(([, spec]) => isFunctionCall(spec));
+  const messageExpression = typeof expected.userMessage === "object" && "expression" in expected.userMessage
+    ? expected.userMessage.expression : undefined;
+  let resolvedMessage: unknown;
+  if (expressions.length || messageExpression) {
+    const processor = new MessageProcessor([safeCatalog]);
+    try {
+      const errors = processor.processMessagesWithErrors(surface.messages);
+      if (errors.length) throw new Error(`Invalid A2UI: ${JSON.stringify(errors[0])}`);
+      const model = processor.getSurfaces().get(surface.surfaceId);
+      if (!model) throw new Error("A2UI surface was not created");
+      for (const path of surface.inputs.keys()) model.dataModel.set(path, getCheckedValue(path));
+      const failures: string[] = [];
+      const subscription = model.onError.subscribe((error) => { failures.push(`${error.code}: ${error.message}`); });
+      try {
+        const context = new DataContext(model, "/");
+        for (const [key, spec] of expressions) {
+          const resolved = getValue(context.resolveSignal(spec));
+          if (failures.length) throw new Error(`Action expression failed: ${failures[0]}`);
+          if (JSON.stringify(resolved) !== JSON.stringify(action.context[key])) {
+            throw new Error(`Action context value ${key} does not match its expression`);
+          }
+        }
+        if (messageExpression) {
+          resolvedMessage = getValue(context.resolveSignal(messageExpression));
+          if (failures.length) throw new Error(`Action expression failed: ${failures[0]}`);
+        }
+      } finally {
+        subscription.unsubscribe();
+      }
+    } finally {
+      processor.dispose();
+    }
+  }
+  let message: unknown = expected.userMessage;
+  if (typeof expected.userMessage === "object") {
+    if ("contextKey" in expected.userMessage) {
+      const key = expected.userMessage.contextKey;
+      const path = binding(expected.context[key], "action userMessage");
+      message = surface.staticValues.has(path) ? surface.staticValues.get(path) : action.context[key];
+      if (JSON.stringify(message) !== JSON.stringify(action.context[key])) {
+        throw new Error("Action userMessage context does not match its definition");
+      }
+    } else {
+      message = resolvedMessage;
+    }
+  }
+  const expectedMessage = typeof message === "string" && message ? message : undefined;
+  if (action.userMessage !== expectedMessage) throw new Error("Action userMessage does not match its definition");
   return parsed.data;
 }

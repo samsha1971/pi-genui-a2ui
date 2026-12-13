@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { DataContext } from "@a2ui/web_core/resolution";
+import { DataModel } from "@a2ui/web_core/state";
+import { validateRegexCalls } from "../checks.ts";
+import { safeCatalog } from "../expressions.ts";
 import { validateAction, validateMessages } from "../protocol.ts";
 import { action, audioData, displayMessages, emptyContextMessages, inlineAdvancedMessages, mediaMessages, messages, modalMessages, modalDisplayMessages, videoData } from "./example.mjs";
 
@@ -80,7 +84,7 @@ test("rejects unsupported protocol features, malicious paths, and large inputs",
   assert.throws(() => validateMessages(tooLarge), /48 KiB/);
 });
 
-test("supports pure formatters but rejects side effects and action-context expressions", () => {
+test("supports pure formatters but rejects side effects and unverifiable action expressions", () => {
   const display = structuredClone(displayMessages);
   const heading = display[1].updateComponents.components.find((component) => component.id === "heading");
   heading.text = { "@call": "formatString", args: { value: "Hello ${/name}" } };
@@ -100,7 +104,29 @@ test("supports pure formatters but rejects side effects and action-context expre
   form[1].updateComponents.components[1].text = { "@call": "formatString", args: { value: "Hello" } };
   assert.doesNotThrow(() => validateMessages(form));
   form[1].updateComponents.components[5].action.event.context.name = { "@call": "formatString", args: { value: "Hello" } };
-  assert.throws(() => validateMessages(form), /Unsupported A2UI function/);
+  assert.throws(() => validateMessages(form), /require each input/);
+});
+
+test("supports nested formatString expressions while blocking unsafe calls and paths", () => {
+  const display = structuredClone(displayMessages);
+  const heading = display[1].updateComponents.components.find((component) => component.id === "heading");
+  heading.text = { "@call": "formatString", args: { value: "Amount ${formatNumber(value:${/amount}, decimals:2)}" } };
+  assert.doesNotThrow(() => validateMessages(display, { requireAction: false }));
+  heading.text.args.value = "Literal \\${notAnExpression}";
+  assert.doesNotThrow(() => validateMessages(display, { requireAction: false }));
+  for (const expression of [
+    "${openUrl(url:'https://example.com')}",
+    "${formatNumber(value:${/__proto__/x})}",
+    "${regex(value:'a',pattern:'(a+)+')}",
+    "${formatString(value:'${openUrl(url:1)}')}",
+  ]) {
+    heading.text.args.value = expression;
+    assert.throws(() => validateMessages(display, { requireAction: false }));
+  }
+  const formatter = safeCatalog.functions.get("formatString");
+  const context = new DataContext(new DataModel(), "/");
+  assert.throws(() => formatter.execute({ value: "${openUrl(url:'https://example.com')}" }, context), /Unsupported A2UI function/);
+  assert.throws(() => formatter.execute({ value: "${regex(value:'a',pattern:'(a+)+')}" }, context), /unsafe regex/);
 });
 
 test("accepts bounded literal audio and video data, and rejects unsafe media and posters", () => {
@@ -213,7 +239,69 @@ test("accepts omitted event context without accepting forged or invalid context"
   }
 });
 
-test("supports fixed lists, cards, tabs, dividers and built-in icons in display-only mode", () => {
+test("validates literal and context-bound action userMessage", () => {
+  const form = structuredClone(messages);
+  const event = form[1].updateComponents.components.find((component) => component.id === "submit").action.event;
+  event.userMessage = { "@path": "/name" };
+  const surface = validateMessages(form);
+  const submitted = structuredClone(action);
+  submitted.action.userMessage = "Example";
+  assert.deepEqual(validateAction(surface, submitted), submitted);
+  submitted.action.userMessage = "Forged";
+  assert.throws(() => validateAction(surface, submitted), /userMessage/);
+  delete submitted.action.userMessage;
+  assert.throws(() => validateAction(surface, submitted), /userMessage/);
+  submitted.action.context.name = "";
+  assert.doesNotThrow(() => validateAction(surface, submitted));
+  event.userMessage = "Form submitted";
+  submitted.action.userMessage = "Form submitted";
+  assert.doesNotThrow(() => validateAction(validateMessages(form), submitted));
+  event.userMessage = { "@path": "/other" };
+  assert.throws(() => validateMessages(form), /must appear exactly once/);
+  event.userMessage = { "@call": "formatString", args: { value: "Hello" } };
+  submitted.action.userMessage = "Hello";
+  assert.doesNotThrow(() => validateAction(validateMessages(form), submitted));
+
+  form[2].updateDataModel.value.notice = "Fixed notice";
+  event.context.notice = { "@path": "/notice" };
+  event.userMessage = { "@path": "/notice" };
+  submitted.action.context.notice = "Fixed notice";
+  submitted.action.userMessage = "Fixed notice";
+  assert.doesNotThrow(() => validateAction(validateMessages(form), submitted));
+  submitted.action.context.notice = submitted.action.userMessage = "Forged";
+  assert.throws(() => validateAction(validateMessages(form), submitted), /userMessage context/);
+  event.context.notice = { "@path": "/name/0" };
+  event.userMessage = { "@path": "/name/0" };
+  assert.throws(() => validateMessages(form), /userMessage path .* overlaps/);
+});
+
+test("recomputes action context and userMessage expressions from submitted input", () => {
+  const form = structuredClone(messages);
+  const event = form[1].updateComponents.components.find((component) => component.id === "submit").action.event;
+  const expression = { "@call": "formatString", args: { value: "Hello ${/name}" } };
+  event.context.summary = expression;
+  event.userMessage = expression;
+  const surface = validateMessages(form);
+  const submitted = structuredClone(action);
+  submitted.action.context.summary = "Hello Example";
+  submitted.action.userMessage = "Hello Example";
+  assert.deepEqual(validateAction(surface, submitted), submitted);
+  submitted.action.context.summary = "Forged";
+  assert.throws(() => validateAction(surface, submitted), /does not match its expression/);
+  submitted.action.context.summary = "Hello Example";
+  submitted.action.userMessage = "Forged";
+  assert.throws(() => validateAction(surface, submitted), /userMessage/);
+  delete event.context.tests;
+  assert.throws(() => validateMessages(form), /require each input/);
+  event.context.tests = { "@path": "/tests" };
+  event.context.alias = { "@path": "/" };
+  assert.throws(() => validateMessages(form), /overlapping bindings/);
+  delete event.context.alias;
+  event.context.summary = { "@call": "openUrl", args: { url: "https://example.com" } };
+  assert.throws(() => validateMessages(form), /Unsupported A2UI function/);
+});
+
+test("supports fixed lists, cards, tabs, dividers and icons in display-only mode", () => {
   const display = surfaceWith([
     { id: "root", component: "List", children: ["card", "tabs"], direction: "horizontal", align: "center" },
     { id: "card", component: "Card", child: "icon" },
@@ -227,7 +315,12 @@ test("supports fixed lists, cards, tabs, dividers and built-in icons in display-
   assert.throws(() => validateMessages(display), /At least one Button/);
   assert.throws(() => validateAction(surface, action), /allowed button/);
 
-  for (const name of [{ svgPath: "M0 0" }, { "@path": "/icon" }, "notAnIcon"]) {
+  for (const name of [{ svgPath: "M0 0" }, { "@path": "/icon" }, { svgPath: { "@path": "/iconPath" } }]) {
+    const valid = structuredClone(display);
+    valid[1].updateComponents.components[2].name = name;
+    assert.doesNotThrow(() => validateMessages(valid, { requireAction: false }));
+  }
+  for (const name of ["notAnIcon", { svgPath: "M0 0", extra: true }]) {
     const invalid = structuredClone(display);
     invalid[1].updateComponents.components[2].name = name;
     assert.throws(() => validateMessages(invalid, { requireAction: false }));
@@ -258,8 +351,14 @@ test("supports bounded display templates with relative item bindings", () => {
   invalidPath[1].updateComponents.components[0].children.path = "/__proto__/items";
   assert.throws(() => validateMessages(invalidPath, { requireAction: false }), /forbidden path/);
   const nested = structuredClone(display);
-  nested[1].updateComponents.components[1].children = { componentId: "name", path: "/items" };
-  assert.throws(() => validateMessages(nested, { requireAction: false }), /Nested templates/);
+  nested[1].updateComponents.components[1].children = { componentId: "name", path: "items" };
+  nested[2].updateDataModel.value.items = [{ items: [{ name: "One" }] }, { items: [{ name: "Two" }] }];
+  assert.doesNotThrow(() => validateMessages(nested, { requireAction: false }));
+  nested[2].updateDataModel.value.items = Array.from({ length: 5 }, () => ({ items: Array.from({ length: 32 }, () => ({ name: "x" })) }));
+  assert.throws(() => validateMessages(nested, { requireAction: false }), /expanded template items/);
+  const relativeRoot = structuredClone(display);
+  relativeRoot[1].updateComponents.components[0].children.path = "items";
+  assert.throws(() => validateMessages(relativeRoot, { requireAction: false }), /absolute JSON pointer/);
   const shared = structuredClone(display);
   shared[1].updateComponents.components[1].children.push("name");
   assert.throws(() => validateMessages(shared, { requireAction: false }), /reuse component|Invalid A2UI/);
@@ -297,6 +396,12 @@ test("supports read-only templates in forms without exposing mutable template in
     mutable[1].updateComponents.components.find((component) => component.id === "name").value["@path"] = path;
     assert.throws(() => validateMessages(mutable), /cannot overlap an input binding/);
   }
+  const nestedMutable = structuredClone(form);
+  Object.assign(nestedMutable[1].updateComponents.components.find((component) => component.id === "item"),
+    { component: "List", children: { componentId: "nestedItem", path: "/tests" } });
+  delete nestedMutable[1].updateComponents.components.find((component) => component.id === "item").text;
+  nestedMutable[1].updateComponents.components.push({ id: "nestedItem", component: "Text", text: "Nested" });
+  assert.throws(() => validateMessages(nestedMutable), /cannot overlap an input binding/);
   const actionInTemplate = structuredClone(form);
   const templateItem = actionInTemplate[1].updateComponents.components.find((component) => component.id === "item");
   Object.assign(templateItem, { component: "Button", child: "templateLabel", action: { event: { name: "x", context: {} } } });
@@ -346,6 +451,24 @@ test("accepts only literal base64 raster images with matching signatures", () =>
   }
 });
 
+test("supports validated media bindings that cannot be changed by form inputs", () => {
+  const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aZkAAAAASUVORK5CYII=";
+  const display = surfaceWith([
+    { id: "root", component: "Column", children: ["image", "audio", "video"] },
+    { id: "image", component: "Image", url: { "@path": "/media/image" } },
+    { id: "audio", component: "AudioPlayer", url: { "@path": "/media/audio" } },
+    { id: "video", component: "Video", url: { "@path": "/media/video" }, posterUrl: { "@path": "/media/image" } },
+  ], { media: { image, audio: audioData, video: videoData } });
+  assert.doesNotThrow(() => validateMessages(display, { requireAction: false }));
+  const bad = structuredClone(display);
+  bad[2].updateDataModel.value.media.image = "https://example.com/image.png";
+  assert.throws(() => validateMessages(bad, { requireAction: false }), /image data URI/);
+  const form = structuredClone(messages);
+  form[1].updateComponents.components.push({ id: "image", component: "Image", url: { "@path": "/name" } });
+  form[2].updateDataModel.value.name = image;
+  assert.throws(() => validateMessages(form), /cannot overlap an input binding/);
+});
+
 function inputForm(input, dataValue, contextPath = "/value") {
   const form = surfaceWith([
     { id: "root", component: "Column", children: ["input", "submit"] },
@@ -386,6 +509,121 @@ test("validates A2UI input checks using the official validation functions", () =
   assert.doesNotThrow(() => validateAction(surface, choice.submission));
   choice.submission.action.context.value = [];
   assert.throws(() => validateAction(surface, choice.submission), /Invalid input for value/);
+});
+
+test("validates logical combinations of input checks", () => {
+  const { form, submission } = inputForm({ component: "TextField", label: "Value" }, "abc");
+  const input = form[1].updateComponents.components[1];
+  const value = { "@path": "/value" };
+  input["@checks"] = [{ condition: { "@call": "and", args: { values: [
+    { "@call": "required", args: { value } },
+    { "@call": "or", args: { values: [
+      { "@call": "length", args: { value, min: 3 } },
+      { "@call": "not", args: { value: { "@call": "regex", args: { value, pattern: "^[a-z]+$" } } } },
+    ] } },
+  ] } }, message: "Invalid combination" }];
+  const surface = validateMessages(form);
+  assert.doesNotThrow(() => validateAction(surface, submission));
+  submission.action.context.value = "ab";
+  assert.throws(() => validateAction(surface, submission), /Invalid combination/);
+  submission.action.context.value = "12";
+  assert.doesNotThrow(() => validateAction(surface, submission));
+  submission.action.context.value = "";
+  assert.throws(() => validateAction(surface, submission), /Invalid combination/);
+
+  const other = structuredClone(form);
+  other[1].updateComponents.components[1]["@checks"][0].condition.args.values[0].args.value["@path"] = "/other";
+  assert.throws(() => validateMessages(other), /own input binding/);
+  const unsafe = structuredClone(form);
+  unsafe[1].updateComponents.components[1]["@checks"][0].condition.args.values[1].args.values[1].args.value.args.pattern = "(a+)+";
+  assert.throws(() => validateMessages(unsafe), /unsafe regex/);
+  const constant = structuredClone(form);
+  constant[1].updateComponents.components[1]["@checks"][0].condition = { "@call": "and", args: { values: [true, false] } };
+  assert.throws(() => validateMessages(constant), /own input binding/);
+
+  const checkbox = inputForm({ component: "CheckBox", label: "Agree", "@checks": [
+    { condition: { "@path": "/value" }, message: "Agreement required" },
+  ] }, true);
+  const checkboxSurface = validateMessages(checkbox.form);
+  assert.doesNotThrow(() => validateAction(checkboxSurface, checkbox.submission));
+  checkbox.submission.action.context.value = false;
+  assert.throws(() => validateAction(checkboxSurface, checkbox.submission), /Agreement required/);
+});
+
+test("validates cross-field input and button checks against submitted values", () => {
+  const form = structuredClone(messages);
+  const components = form[1].updateComponents.components;
+  const name = components.find((component) => component.id === "name");
+  const button = components.find((component) => component.id === "submit");
+  name["@checks"] = [{ condition: { "@call": "or", args: { values: [
+    { "@call": "required", args: { value: { "@path": "/name" } } },
+    { "@path": "/tests" },
+  ] } }, message: "Name or agreement required" }];
+  button["@checks"] = [{ condition: { "@call": "and", args: { values: [
+    { "@call": "required", args: { value: { "@path": "/name" } } },
+    { "@path": "/tests" },
+  ] } }, message: "Complete both fields" }];
+  const surface = validateMessages(form);
+  const submitted = structuredClone(action);
+  assert.doesNotThrow(() => validateAction(surface, submitted));
+  submitted.action.context.tests = false;
+  assert.throws(() => validateAction(surface, submitted), /Invalid button check: Complete both fields/);
+  submitted.action.context.name = "";
+  assert.throws(() => validateAction(surface, submitted), /Name or agreement required/);
+
+  const missing = structuredClone(form);
+  delete missing[1].updateComponents.components.find((component) => component.id === "submit").action.event.context.tests;
+  assert.throws(() => validateMessages(missing), /must include checked input/);
+  const unbound = structuredClone(form);
+  unbound[1].updateComponents.components.find((component) => component.id === "submit")["@checks"][0]
+    .condition.args.values[1]["@path"] = "/name/other";
+  assert.throws(() => validateMessages(unbound), /overlaps an input binding/);
+  const modal = structuredClone(modalMessages);
+  modal[0].createSurface.components.find((component) => component.id === "open")["@checks"] = button["@checks"];
+  assert.throws(() => validateMessages(modal), /Modal trigger buttons cannot have checks/);
+});
+
+test("validates checks against immutable model values rather than forged context", () => {
+  const form = structuredClone(messages);
+  const button = form[1].updateComponents.components.find((component) => component.id === "submit");
+  button["@checks"] = [{ condition: { "@path": "/allowed" }, message: "Not allowed" }];
+  button.action.event.context.allowed = { "@path": "/allowed" };
+  form[2].updateDataModel.value.allowed = true;
+  const submitted = structuredClone(action);
+  submitted.action.context.allowed = true;
+  assert.doesNotThrow(() => validateAction(validateMessages(form), submitted));
+  form[2].updateDataModel.value.allowed = false;
+  assert.throws(() => validateAction(validateMessages(form), submitted), /Not allowed/);
+  button["@checks"] = [{ condition: { "@call": "and", args: { values: [true, false] } } }];
+  assert.throws(() => validateAction(validateMessages(form), submitted), /Invalid button check/);
+});
+
+test("supports logical and validation functions in dynamic accessibility properties", () => {
+  const display = surfaceWith([{
+    id: "root", component: "Text", text: "Visible",
+    "@accessibility": { hidden: { "@call": "and", args: { values: [
+      { "@path": "/hidden" }, { "@call": "not", args: { value: false } },
+    ] } } },
+  }], { hidden: false });
+  assert.doesNotThrow(() => validateMessages(display, { requireAction: false }));
+  const hidden = display[1].updateComponents.components[0]["@accessibility"];
+  hidden.hidden = { "@call": "not", args: { value: { "@call": "regex", args: {
+    value: { "@path": "/name" }, pattern: "^[a-z]+$",
+  } } } };
+  assert.doesNotThrow(() => validateMessages(display, { requireAction: false }));
+  hidden.hidden.args.value.args.pattern = "(a+)+";
+  assert.throws(() => validateMessages(display, { requireAction: false }), /unsafe regex/);
+});
+
+test("checks regular expressions before unvalidated messages reach the renderer", () => {
+  for (const key of ["@call", "call"]) {
+    const expression = { [key]: "regex", args: { value: "test", pattern: "^[a-z]+$" } };
+    assert.doesNotThrow(() => validateRegexCalls([expression]));
+    expression.args.pattern = "(a+)+";
+    assert.throws(() => validateRegexCalls([expression]), /unsafe regex/);
+    delete expression.args.pattern;
+    assert.throws(() => validateRegexCalls([expression]), /Invalid regex arguments/);
+  }
 });
 
 test("rejects unsafe or unverifiable input checks", () => {
@@ -480,6 +718,28 @@ test("validates date, time and local date-time submissions and bounds", () => {
     { component: "DateTimeInput", enableDate: false, enableTime: false },
     { component: "DateTimeInput", min: "2023-02-29" },
     { component: "DateTimeInput", min: "2024-03-01", max: "2024-02-01" },
-    { component: "DateTimeInput", min: { "@path": "/min" } },
   ]) assert.throws(() => validateMessages(inputForm(component, "").form), /date\/time|enable date/);
+});
+
+test("validates data-bound date bounds using trusted submitted input values", () => {
+  const { form, submission } = inputForm({ component: "DateTimeInput", min: { "@path": "/start" }, max: { "@path": "/end" } }, "2024-02-29");
+  const components = form[1].updateComponents.components;
+  components[0].children.unshift("start");
+  components.push({ id: "start", component: "DateTimeInput", label: "Start", value: { "@path": "/start" } });
+  const event = components.find((component) => component.id === "submit").action.event;
+  event.context.start = { "@path": "/start" };
+  Object.assign(form[2].updateDataModel.value, { start: "2024-02-01", end: "2024-03-01" });
+  submission.action.context.start = "2024-02-01";
+  const surface = validateMessages(form);
+  assert.doesNotThrow(() => validateAction(surface, submission));
+  submission.action.context.start = "2024-03-01";
+  assert.throws(() => validateAction(surface, submission), /Invalid date\/time/);
+  submission.action.context.start = "2024-01-01";
+  submission.action.context.value = "2024-03-02";
+  assert.throws(() => validateAction(surface, submission), /Invalid date\/time/);
+  delete event.context.start;
+  assert.throws(() => validateMessages(form), /must include date\/time bound/);
+  event.context.start = { "@path": "/start" };
+  components.find((component) => component.id === "input").min = { "@path": "/" };
+  assert.throws(() => validateMessages(form), /overlaps an input binding/);
 });

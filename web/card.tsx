@@ -3,9 +3,10 @@ import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { A2uiSurface } from "@a2ui/react";
 import { MessageProcessor } from "@a2ui/web_core";
-import { basicCatalog, injectBasicCatalogStyles, setMarkdownRenderer } from "@a2ui/web_core/catalogs/basic/v1";
-import { checkInput, parseInputChecks, type InputCheck } from "../checks.ts";
+import { injectBasicCatalogStyles, setMarkdownRenderer } from "@a2ui/web_core/catalogs/basic/v1";
+import { checkInput, parseInputChecks, validateRegexCalls, type InputCheck } from "../checks.ts";
 import { demoMessages } from "../demo.ts";
+import { safeCatalog } from "../expressions.ts";
 import { cardStyles } from "./card-style.ts";
 import { renderSafeMarkdown } from "./markdown.ts";
 import { enableModalTriggers } from "./modal.ts";
@@ -37,8 +38,9 @@ function statusMessage(card: Card, submitted: boolean): string {
   return "Waiting for the interaction to open...";
 }
 
-function inputChecks(messages: unknown[]): Map<string, { path: string; checks: InputCheck[] }> {
-  const fields = new Map<string, { path: string; checks: InputCheck[] }>();
+function inputChecks(messages: unknown[]): { fields: Map<string, InputCheck[]>; buttons: Map<string, InputCheck[]> } {
+  const fields = new Map<string, InputCheck[]>();
+  const buttons = new Map<string, InputCheck[]>();
   for (const message of messages) {
     if (!message || typeof message !== "object") continue;
     let update: unknown;
@@ -48,15 +50,20 @@ function inputChecks(messages: unknown[]): Map<string, { path: string; checks: I
     for (const component of update.components) {
       if (!component || typeof component !== "object" || typeof component.id !== "string") continue;
       fields.delete(component.id);
+      buttons.delete(component.id);
       if (component["@checks"] === undefined) continue;
+      if ("component" in component && component.component === "Button") {
+        buttons.set(component.id, parseInputChecks(component["@checks"]));
+        continue;
+      }
       if (!component.value || typeof component.value !== "object" || typeof component.value["@path"] !== "string") {
         throw new Error("Checked input requires a data binding");
       }
       const path = component.value["@path"];
-      fields.set(component.id, { path, checks: parseInputChecks(component["@checks"], path) });
+      fields.set(component.id, parseInputChecks(component["@checks"], path));
     }
   }
-  return fields;
+  return { fields, buttons };
 }
 
 export default function a2uiCard(initial: Card) {
@@ -70,14 +77,15 @@ export default function a2uiCard(initial: Card) {
     ?? (initial.tool?.name === "a2ui_demo" ? demoMessages : undefined)
     ?? initial.props?.messages;
   if (!Array.isArray(messages)) throw new Error("Missing A2UI messages");
-  const fields = inputChecks(messages);
+  validateRegexCalls(messages);
+  const { fields, buttons } = inputChecks(messages);
   setMarkdownRenderer(renderSafeMarkdown);
   injectBasicCatalogStyles();
-  const processor = new MessageProcessor([basicCatalog], (action) => {
+  const processor = new MessageProcessor([safeCatalog], (action) => {
     if (!card.waiting || submitted) return;
-    for (const field of fields.values()) {
-      for (const check of field.checks) {
-        const error = checkInput(check, surfaces[0].dataModel.get(field.path));
+    for (const checks of [...fields.values(), buttons.get(action.sourceComponentId) ?? []]) {
+      for (const check of checks) {
+        const error = checkInput(check, (path) => surfaces[0].dataModel.get(path));
         if (error !== undefined) {
           validationError = error || "Invalid value.";
           render();

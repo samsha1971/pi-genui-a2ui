@@ -4,8 +4,8 @@
 <div id="result">waiting</div>
 <iframe id="frame" sandbox="allow-scripts" style="width: 600px; height: 1px; border: 0"></iframe>
 <script type="module">
-  import { messages, displayMessages, emptyContextMessages, templateMessages, advancedMessages, inlineAdvancedMessages, mediaMessages, mediaDisplayMessages, modalMessages, modalDisplayMessages, modalTextTriggerMessages, modalLongMessages } from "/example.mjs";
-  const display = ["#display", "#template", "#media-display", "#modal-display", "#modal-text", "#modal-long"].includes(location.hash);
+  import { messages, displayMessages, emptyContextMessages, templateMessages, nestedTemplateMessages, advancedMessages, inlineAdvancedMessages, mediaMessages, mediaDisplayMessages, modalMessages, modalDisplayMessages, modalTextTriggerMessages, modalLongMessages, dynamicIconMessages, logicalCheckMessages, buttonCheckMessages, dynamicMediaMessages, actionExpressionMessages } from "/example.mjs";
+  const display = ["#display", "#template", "#nested-template", "#media-display", "#modal-display", "#modal-text", "#modal-long", "#dynamic-icons", "#dynamic-media"].includes(location.hash);
   const command = ["#demo", "#demo-light", "#demo-dark"].includes(location.hash);
   const demoTool = location.hash === "#demo-tool";
   const themes = {
@@ -17,14 +17,20 @@
     "#display": displayMessages,
     "#empty-context": emptyContextMessages,
     "#template": templateMessages,
+    "#nested-template": nestedTemplateMessages,
     "#advanced": inlineAdvancedMessages,
     "#advanced-update": advancedMessages,
     "#media": mediaMessages,
     "#media-display": mediaDisplayMessages,
+    "#dynamic-media": dynamicMediaMessages,
     "#modal": modalMessages,
     "#modal-display": modalDisplayMessages,
     "#modal-text": modalTextTriggerMessages,
     "#modal-long": modalLongMessages,
+    "#dynamic-icons": dynamicIconMessages,
+    "#logical-checks": logicalCheckMessages,
+    "#button-checks": buttonCheckMessages,
+    "#action-expressions": actionExpressionMessages,
   };
   const selectedMessages = command ? await (await fetch("/demo.json")).json() : examples[location.hash] || messages;
   const code = await (await fetch("/card.js")).text();

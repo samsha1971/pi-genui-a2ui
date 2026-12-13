@@ -1,13 +1,33 @@
 {
   "name": "pi-genui-a2ui",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "A2UI cards for pi and Pi Web",
   "type": "module",
   "license": "MIT",
-  "keywords": ["pi-package", "pi-web", "a2ui"],
-  "engines": { "node": ">=22.19.0" },
-  "files": ["extension.ts", "protocol.ts", "checks.ts", "demo.ts", "fallback.ts", "web/card.js", "web/THIRD_PARTY_LICENSES.txt", "README.md"],
-  "pi": { "extensions": ["./extension.ts"] },
+  "keywords": [
+    "pi-package",
+    "pi-web",
+    "a2ui"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "files": [
+    "extension.ts",
+    "protocol.ts",
+    "checks.ts",
+    "expressions.ts",
+    "demo.ts",
+    "fallback.ts",
+    "web/card.js",
+    "web/THIRD_PARTY_LICENSES.txt",
+    "README.md"
+  ],
+  "pi": {
+    "extensions": [
+      "./extension.ts"
+    ]
+  },
   "scripts": {
     "build": "node build.mjs",
     "check": "tsc --noEmit",
