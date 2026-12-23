@@ -7,6 +7,9 @@ import { injectBasicCatalogStyles, setMarkdownRenderer } from "@a2ui/web_core/ca
 import { checkInput, parseInputChecks, validateRegexCalls, type InputCheck } from "../checks.ts";
 import { demoMessages } from "../demo.ts";
 import { safeCatalog } from "../expressions.ts";
+import { translateArguments } from "../translate.ts";
+import { withoutBlockSpecs } from "../blocks.ts";
+import { blockComponent, blockStyles } from "./blocks.tsx";
 import { cardStyles } from "./card-style.ts";
 import { renderSafeMarkdown } from "./markdown.ts";
 import { enableModalTriggers } from "./modal.ts";
@@ -66,22 +69,28 @@ function inputChecks(messages: unknown[]): { fields: Map<string, InputCheck[]>; 
   return { fields, buttons };
 }
 
-export default function a2uiCard(initial: Card) {
+function mountCard(initial: Card) {
   let card = initial;
   let submitted = false;
   let errorMessage = "";
   let validationError = "";
   const details = initial.tool?.result?.details;
+  // While a call is waiting the card only has the raw arguments, so translate them as the extension did.
+  const args = initial.tool?.name === "a2ui_show" || initial.tool?.name === "a2ui_render" ? initial.tool.args : undefined;
   const messages = details?.messages
-    ?? initial.tool?.args?.messages
+    ?? (args ? translateArguments(args, initial.tool?.name === "a2ui_show").messages : initial.tool?.args?.messages)
     ?? (initial.tool?.name === "a2ui_demo" ? demoMessages : undefined)
     ?? initial.props?.messages;
-  if (!Array.isArray(messages)) throw new Error("Missing A2UI messages");
-  validateRegexCalls(messages);
+  if (!Array.isArray(messages) || !messages.length) throw new Error("Missing A2UI messages");
+  const shown = JSON.stringify(messages);
+  validateRegexCalls(messages.map(withoutBlockSpecs));
   const { fields, buttons } = inputChecks(messages);
   setMarkdownRenderer(renderSafeMarkdown);
   injectBasicCatalogStyles();
-  const processor = new MessageProcessor([safeCatalog], (action) => {
+  const catalog = safeCatalog.copyWith({
+    components: [...[...safeCatalog.components.values()].filter((component) => component.name !== "Block"), blockComponent as never],
+  });
+  const processor = new MessageProcessor([catalog], (action) => {
     if (!card.waiting || submitted) return;
     for (const checks of [...fields.values(), buttons.get(action.sourceComponentId) ?? []]) {
       for (const check of checks) {
@@ -133,7 +142,7 @@ export default function a2uiCard(initial: Card) {
     const alerts = <>{errorMessage && <p role="alert">{errorMessage}</p>}{validationError && <p role="alert">{validationError}</p>}</>;
     root.render(
       <div className="a2ui-shell" data-color-scheme={card.colorScheme}>
-        <style>{cardStyles}</style>
+        <style>{cardStyles + blockStyles}</style>
         <div inert={!displayOnly && (!card.waiting || submitted)} onInput={() => {
           if (validationError) {
             validationError = "";
@@ -152,6 +161,7 @@ export default function a2uiCard(initial: Card) {
   }
   render();
   return {
+    shown,
     update(next: Card) {
       card = next;
       if (!card.waiting && card.tool?.result?.details?.status !== "rendered") {
@@ -166,6 +176,39 @@ export default function a2uiCard(initial: Card) {
       root.unmount();
       errorSubscription.unsubscribe();
       processor.dispose();
+    },
+  };
+}
+
+export default function a2uiCard(initial: Card) {
+  let mounted: ReturnType<typeof mountCard> | undefined;
+  // A display call completes at once, so wait for the server's (possibly repaired) messages
+  // rather than preview raw arguments that may not render.
+  const show = (card: Card) => {
+    if (card.tool?.name === "a2ui_render" && !card.tool.result) {
+      // An aborted call ends without a result.
+      card.el.textContent = card.tool.status === "running" ? "Rendering…" : "This card was not rendered.";
+      return;
+    }
+    card.el.textContent = "";
+    mounted = mountCard(card);
+  };
+  show(initial);
+  return {
+    update(next: Card) {
+      if (!mounted) {
+        show(next);
+        return;
+      }
+      // The server's result wins if it differs from what was drawn from the raw arguments.
+      const final = next.tool?.result?.details?.messages;
+      if (final && JSON.stringify(final) !== mounted.shown) {
+        mounted.dispose();
+        mounted = mountCard(next);
+      } else mounted.update(next);
+    },
+    dispose() {
+      mounted?.dispose();
     },
   };
 }

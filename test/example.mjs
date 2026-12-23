@@ -267,3 +267,28 @@ displayMessages[1].updateComponents.components.push(
 );
 displayMessages[1].updateComponents.components[2].children.push("greeting", "number", "currency", "dateText", "plural", "nestedFormat");
 displayMessages.push({ version: "1.0", updateDataModel: { surfaceId: "info", path: "/", value: { name: "Ada" } } });
+
+// What a model might send: no messages envelope, nesting, a table and no submit button.
+export const looseMessages = [{ type: "card", title: "Loose card", children: [
+  { type: "table", columns: ["Tool", "Stars"], rows: [["pi", 5]] },
+  { type: "select", label: "Pick one", options: ["Alpha", "Beta"] },
+] }];
+
+export const blockMessages = [
+  { type: "table", title: "Scores", columns: ["Name", "Score"], rows: [["Beta", "9"], ["Alpha", "10"]] },
+  { type: "chart", title: "Bars", data: [{ label: "Jan", value: 3 }, { label: "Feb", value: 8 }] },
+  { type: "chart", kind: "donut", data: [{ label: "Share", value: 1 }] },
+  { type: "chart", kind: "line", series: [{ label: "Trend", data: [{ label: "Q1", value: 1 }, { label: "Q2", value: 2 }] }] },
+  { type: "grid", cols: 2, items: [{ type: "stat", label: "Revenue", value: "128", delta: "+12%", spark: [1, 3, 2] }, { type: "progress", label: "Goal", value: 72 }] },
+  { type: "steps", current: 1, steps: [{ title: "Plan", desc: "done first" }, { title: "Build" }] },
+  { type: "diff", diffs: [{ path: "a.ts", oldText: "before", newText: "after" }] },
+  { type: "quiz", question: "1+1?", options: [{ label: "Two", correct: true }, { label: "Three" }] },
+  { type: "accordion", items: [{ title: "More", items: [{ type: "callout", content: "Hidden note" }, { type: "json", value: { call: "regex", sample: "literal" } }] }] },
+  { type: "chart", kind: "donut", series: [{ label: "First", data: [{ label: "Reported", value: 1 }] }, { label: "Second", data: [{ label: "Second amount", value: 100 }] }] },
+  { type: "chart", data: [{ label: "Dup", value: 11 }, { label: "Dup", value: 22 }] },
+  { type: "file-tree", items: [{ name: "src", children: [{ name: "main.ts" }] }] },
+  { type: "svg", title: "Dot", code: "<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20'><script>parent.postMessage('x','*')</script><circle cx='10' cy='10' r='8'/></svg>" },
+  { type: "mermaid", code: "graph TD; Start-->Stop" },
+  { type: "timeline", items: [{ title: "Launch", time: "2030" }] },
+  { type: "keyvalue", pairs: [{ key: "Owner", value: "<img src=x onerror=alert(1)>" }] },
+];

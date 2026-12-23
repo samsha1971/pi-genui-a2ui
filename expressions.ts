@@ -1,6 +1,7 @@
 import { analyzeRegex } from "@a2ui/web_core";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { ExpressionParser } from "@a2ui/web_core/expressions";
+import { BlockApi } from "./blocks.ts";
 
 const allowedFunctions = new Set([
   "formatString", "formatNumber", "formatCurrency", "formatDate", "pluralize",
@@ -61,6 +62,7 @@ function validatePart(value: unknown, allowRelative: boolean, depth: number): vo
 }
 
 export const safeCatalog = basicCatalog.copyWith({
+  components: [...basicCatalog.components.values(), BlockApi as never],
   functions: [...basicCatalog.functions.values()].map((fn) => {
     if (fn.name !== "formatString") return fn;
     return {

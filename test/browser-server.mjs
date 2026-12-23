@@ -2,6 +2,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { demoMessages } from "../demo.ts";
+import { translateArguments } from "../translate.ts";
+import { blockMessages, looseMessages } from "./example.mjs";
 
 const paths = new Map([
   ["/", ["test/browser-fixture.html", "text/html"]],
@@ -12,6 +14,14 @@ export function createFixtureServer() {
   return createServer(async (req, res) => {
   if (req.url === "/demo.json") {
     res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(demoMessages));
+    return;
+  }
+  if (req.url === "/loose.json") {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(translateArguments({ messages: looseMessages }, true).messages));
+    return;
+  }
+  if (req.url === "/blocks.json") {
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(translateArguments({ messages: blockMessages }, false).messages));
     return;
   }
   const entry = paths.get(req.url);

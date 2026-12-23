@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import { once } from "node:events";
 import { chromium } from "playwright-core";
 import { validateAction, validateMessages } from "../protocol.ts";
+import { translateArguments } from "../translate.ts";
 import { demoMessages } from "../demo.ts";
-import { inlineAdvancedMessages, displayMessages, emptyContextMessages, templateMessages, nestedTemplateMessages, mediaDisplayMessages, mediaMessages, messages, modalMessages, modalDisplayMessages, dynamicIconMessages, logicalCheckMessages, buttonCheckMessages, dynamicMediaMessages, actionExpressionMessages } from "./example.mjs";
+import { inlineAdvancedMessages, looseMessages, displayMessages, emptyContextMessages, templateMessages, nestedTemplateMessages, mediaDisplayMessages, mediaMessages, messages, modalMessages, modalDisplayMessages, dynamicIconMessages, logicalCheckMessages, buttonCheckMessages, dynamicMediaMessages, actionExpressionMessages } from "./example.mjs";
 import { createFixtureServer } from "./browser-server.mjs";
 
 const browserPath = process.env.PI_A2UI_BROWSER || [
@@ -43,7 +44,38 @@ try {
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
   await frame.getByRole("button", { name: "Cancel" }).click();
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"cancel"'));
-  validateMessages(displayMessages, { requireAction: false });
+  await page.goto(`${url}#blocks`);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
+  const firstColumn = frame.getByRole("table").first().locator("tbody tr td:first-child");
+  await frame.getByRole("button", { name: "Score" }).click();
+  assert.deepEqual(await firstColumn.allTextContents(), ["Beta", "Alpha"]);
+  await frame.getByRole("button", { name: /Score/ }).click();
+  assert.deepEqual(await firstColumn.allTextContents(), ["Alpha", "Beta"]);
+  for (const text of ["Feb", "Share: 1", "Second amount: 100", "22", "+12%", "done first", "+ after", "main.ts", "Launch"]) await frame.getByText(text).first().waitFor();
+  await frame.getByRole("button", { name: "Two" }).click();
+  await frame.getByRole("button", { name: "Two ✓" }).waitFor();
+  await frame.getByText("More", { exact: true }).click();
+  await frame.getByText("Hidden note").waitFor();
+  await frame.getByText(/Start-->Stop/).waitFor();
+  await frame.getByText("<img src=x onerror=alert(1)>", { exact: true }).waitFor();
+  assert.ok(await frame.getByRole("img", { name: "Dot" }).evaluate(async (element) => { await element.decode(); return element.naturalWidth > 0; }));
+  assert.equal(await frame.locator("img[src='x'], .gx script").count(), 0);
+  assert.equal(await frame.getByRole("alert").count(), 0);
+  if (process.env.PI_A2UI_SHOT) await page.locator("#frame").screenshot({ path: process.env.PI_A2UI_SHOT });
+  await page.goto(`${url}#loose`);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
+  await frame.getByRole("cell", { name: "pi", exact: true }).waitFor();
+  await frame.getByText("Beta", { exact: true }).click();
+  await frame.getByRole("button", { name: "Submit" }).click();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"answer"'));
+  const loose = validateMessages(translateArguments({ messages: looseMessages }, true).messages);
+  const looseAnswer = JSON.parse(await page.locator("#result").textContent()).value;
+  assert.deepEqual(validateAction(loose, looseAnswer).action.context, { "Pick one": ["Beta"] });
+  // The finished card stays up with the server's messages.
+  await frame.getByRole("status").getByText("Submitted").waitFor();
+  assert.equal(await frame.getByRole("radio", { name: "Beta" }).isChecked(), true);
   await page.goto(`${url}#display`);
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
@@ -237,6 +269,12 @@ try {
   await frame.getByLabel("TextField：名称").clear();
   await frame.getByRole("button", { name: "Button：提交并关闭" }).click();
   await frame.getByRole("alert").filter({ hasText: "请输入名称" }).waitFor();
+  await frame.getByText("数据与图表", { exact: true }).click();
+  for (const text of ["服务可用性", "table：点表头排序", "chart：环形图", "keyvalue"]) await frame.getByText(text, { exact: true }).waitFor();
+  await frame.getByText("扩展组件", { exact: true }).click();
+  for (const text of ["这是一条提示。", "badge：已通过", "index.ts", "entity-card", "mermaid"]) await frame.getByText(text).first().waitFor();
+  assert.equal(await frame.getByRole("alert").filter({ hasText: /FAILED|Error/ }).count(), 0);
+  await frame.getByText("输入与提交", { exact: true }).click();
   await frame.getByLabel("TextField：名称").fill("组件测试");
   await frame.getByText("CheckBox：启用选项", { exact: true }).click();
   await frame.getByText("Python", { exact: true }).click();
@@ -249,6 +287,13 @@ try {
   assert.deepEqual(demoAction.action.context, {
     name: "组件测试", agree: true, choice: ["py"], slider: 6, date: "2031-07-12",
   });
+
+  // The server may replace part of a card that could not be drawn from its raw arguments.
+  await page.goto(`${url}#replaced`);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
+  await frame.getByText("Server caption").waitFor();
+  assert.equal(await frame.locator("textarea").count(), 0);
 
   await page.goto(`${url}#demo-tool`);
   await page.reload();

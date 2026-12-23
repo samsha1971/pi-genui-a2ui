@@ -99,12 +99,39 @@ export const cardStyles = `
     background: var(--a2ui-color-background);
     box-shadow: 0 1px 2px rgb(0 0 0 / 4%), 0 4px 16px rgb(0 0 0 / 6%);
   }
-  /* Headings: first text in the card reads as a title */
-  .a2ui-shell > div > a2ui-basic-text:first-child .a2ui-text-body p,
-  .a2ui-shell > div > a2ui-basic-column > a2ui-basic-text:first-child .a2ui-text-body p {
+  /* Headings: a short first text followed by other content reads as a title */
+  .a2ui-shell > div > a2ui-basic-text:first-child:not(:last-child) .a2ui-text-body p:only-child,
+  .a2ui-shell > div > a2ui-basic-column > a2ui-basic-text:first-child:not(:last-child) .a2ui-text-body p:only-child {
     font-size: 1.08rem;
     font-weight: 600;
     letter-spacing: -0.01em;
+  }
+  /* ---- Markdown blocks ---- */
+  .a2ui-shell .a2ui-text-body table {
+    display: block;
+    max-width: 100%;
+    overflow-x: auto;
+    border-collapse: collapse;
+  }
+  .a2ui-shell .a2ui-text-body :is(th, td) {
+    padding: 6px 10px;
+    border: 1px solid var(--a2ui-color-border);
+    text-align: left;
+  }
+  .a2ui-shell .a2ui-text-body th {
+    background: var(--a2ui-color-surface);
+  }
+  .a2ui-shell .a2ui-text-body pre {
+    overflow-x: auto;
+    padding: 10px;
+    border: 1px solid var(--a2ui-color-border);
+    border-radius: var(--a2ui-radius-control);
+    background: var(--a2ui-color-surface);
+  }
+  .a2ui-shell .a2ui-text-body blockquote {
+    margin: 0;
+    padding-left: 10px;
+    border-left: 3px solid var(--a2ui-color-border);
   }
   /* ---- Inputs ---- */
   .a2ui-shell a2ui-basic-textfield,

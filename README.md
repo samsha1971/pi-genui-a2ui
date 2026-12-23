@@ -21,13 +21,47 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 
 路径需要存在于运行 Pi Web 的机器上；如果项目放在其他位置，可在项目目录中运行 PowerShell 的 `Get-Location` 查看实际路径。选择 global 或 project 后安装。
 
-安装后新建会话，或在原会话执行 `/reload`，然后输入 `/a2ui-demo`。命令会在对话中发起请求，由模型调用 `a2ui_demo` 工具；组件演示作为工具卡片显示在对话消息流中，而不是右侧面板。切换“布局与文本”“图片与媒体”“输入与提交”标签可查看全部 18 个受支持组件。音频是无声片段，视频只有一帧；表单可编辑并提交关闭。也可以直接告诉模型：“用交互卡片询问我项目名称和开发语言”。选择启用了扩展工具的会话；Chat only、某些侧边会话或未信任的项目不会加载卡片。
+安装后新建会话，或在原会话执行 `/reload`，然后输入 `/a2ui-demo`。命令会在对话中发起请求，由模型调用 `a2ui_demo` 工具；组件演示作为工具卡片显示在对话消息流中，而不是右侧面板。“布局与文本”“图片与媒体”“输入与提交”标签包含全部 18 个基础组件，“数据与图表”“扩展组件”标签包含全部扩展组件。音频是无声片段，视频只有一帧；表单可编辑并提交关闭。也可以直接告诉模型：“用交互卡片询问我项目名称和开发语言”。选择启用了扩展工具的会话；Chat only、某些侧边会话或未信任的项目不会加载卡片。
 
 卡片自动跟随 Pi Web 的颜色主题；样式和内置图标字体随卡片离线打包，不依赖外部网络。
 
 `a2ui_show` 和 `a2ui_render` 是提供给模型的工具。模型需要支持工具调用，并且不保证每次都会选择这些工具。`a2ui_show` 等待用户提交 action（可选 `timeoutMs` 等待上限），`a2ui_render` 显示信息卡片并立即返回；后者不接受输入或提交按钮，但允许用于打开 `Modal` 的触发按钮。信息卡片完成后，在 Pi Web 中点击工具调用行可展开卡片。两者都接受 A2UI 1.0 JSON 消息，不是 DSH 的 Express 语法。
 
-`a2ui_show` 和 `a2ui_render` 的工具说明分别提供滑块和展示卡片示例及常用组件提示，供模型直接使用，无需为普通卡片请求搜索安装文件；实际耗时仍取决于模型及其工具调用行为。
+`a2ui_show` 和 `a2ui_render` 的工具说明分别提供滑块和展示卡片示例及常用组件提示，供模型直接使用，无需为普通卡片请求搜索安装文件；实际耗时仍取决于模型及其工具调用行为。模板、`@checks` 校验、显示函数、弹窗、媒体和日期边界等高级语法放在随扩展提供的 `a2ui-cards` skill（`skills/a2ui-cards/SKILL.md`）中，仅在需要时读取；会话没有 `read` 或 `bash` 工具时 pi 不会列出 skill。
+
+## 看不到卡片时
+
+Pi Web 默认把已完成的工具调用折叠，长回合结束后还会收进“处理详情”，扩展无法让卡片默认展开。请展开工具调用行查看卡片；如已收进“处理详情”，先展开处理详情。
+
+卡片工具设为 `model-only`，不能在 `codemode` 脚本里调用（脚本内的调用不会在页面上画出卡片）。
+
+## 对话文字与宽松输入
+
+模型不必手写完整的 A2UI JSON：
+
+- `a2ui_render` 的 `text` 参数接受 Markdown（标题、列表、表格、代码块），直接生成卡片。
+- `a2ui_show` 的 `text` 参数接受一个问题加 Markdown 列表，生成选择题（`- [ ]` 表示多选）；没有列表时生成文本框。
+
+写得不规范的 `messages` 会在校验前自动翻译，例如：JSON 字符串、代码围栏、尾随或全角逗号、未转义引号、缺失括号；`{items}`、`{spec}`、`{arguments}` 等外层包装；缺少 `createSurface`、`version` 或 `root`；旧版 A2UI 写法（`{"path":...}`、`surfaceUpdate`、`literalString`）；`type`、`input`、`select` 等别名；直接嵌套的子组件和文字；缺少提交按钮或输入初始值。无法修复的 JSON 会报错让模型重发，不会把源码显示给用户。`a2ui_show` 的 `text` 中只有明显用于回答问题的列表才会变成选项。外部媒体地址显示为说明文字。
+
+翻译后仍由校验器检查。显式指定不同 `surfaceId` 的消息不会合并；A2UI 1.0 提交上下文中的 `{"path":"…"}` 是字面对象，绑定请写 `{"@path":"…"}`。展示卡片中的提交按钮会降级为静态内容并报告诊断；密码输入等限制不会因翻译放宽。扩展只处理工具调用：Pi Web 没有正文渲染扩展点，模型写在回复正文里的内容不会自动变成卡片。
+
+## 扩展组件
+
+`messages` 中可直接写 `{type, ...}` 节点（参考 dsh-genui），由本扩展的 `Block` 组件显示：
+
+- **数据**：`table`（点表头排序、过滤、合计）、`chart`（柱状、折线、环形）、`stat`、`hero`、`progress`、`keyvalue`、`json`
+- **过程与说明**：`steps`、`timeline`、`callout`、`badge`、`list`、`code`、`diff`、`file-tree`、`popover`、`breadcrumb`
+- **布局与图示**：`accordion`、`carousel`、`compare`、`image-group`、`blocks`、`arrow`、`avatar`、`spacer`、`svg`（以图片方式加载，不执行脚本）
+- **其他**：`quiz`（仅卡片内判题，不回传模型）、`entity-card`、`x-post`、`linkedin-post`、`link`（不可点击）、`copy`（可选中，无复制按钮）
+
+`grid` 和布局、表单类名称映射到 A2UI 基础组件。`mermaid`、`echart`、`plot`、`diagram`、`schedule`、`gantt`、`scene3d`、`map`、`visual`、`qrcode` 目前只显示源码。这些是简化实现，不支持 dsh-genui 的全部字段；被忽略的字段会写入诊断。
+
+## 预检与诊断
+
+- `a2ui_validate` 检查 `text` 或 `messages`（`interactive: true` 表示按 `a2ui_show` 检查），返回 `valid`、`valid_with_changes` 或 `invalid` 及原因，不向用户显示任何内容。
+- `a2ui_render` 和 `a2ui_show` 的结果会附带诊断：修复了 JSON、截断了内容、忽略了字段或只能显示源码。
+- 展示卡中某个组件校验失败时只替换该组件；超限内容会截断或合并，并记录在诊断中。
 
 ## 支持范围
 
@@ -39,7 +73,7 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 - 文本支持基础 Markdown 格式；链接和嵌入图片仅显示文本。支持 `formatString`、`formatNumber`、`formatCurrency`、`formatDate`、`pluralize` 用于显示；`formatString` 插值支持绝对路径、相对路径及安全的嵌套函数。action context 和 `userMessage` 也支持安全函数表达式；此时 context 必须恰好直接绑定每个输入一次，输入绑定之间不得重叠，服务端会重新计算表达式。`userMessage` 也可为字符串或直接绑定到 context 中恰好出现一次的路径；绑定必须指向输入本身或不与输入重叠的只读数据。
 - 组件可使用 `@accessibility` 设置无障碍属性；具体属性效果取决于官方渲染器及组件。
 - 布尔表达式支持 `and`、`or`、`not` 及 `required`、`regex`、`length`、`numeric`、`email` 校验函数；输入组件和提交按钮支持受限 `@checks` 校验及逻辑组合。暂不支持 `openUrl`、自定义 catalog、`sendDataModel` 或密码输入。Pi Web 的沙箱禁止外部弹窗和外部资源网络访问。
-- 消息和 action 分别最多 48 KiB，最多 32 个组件；Pi Web 自身对卡片消息另有 64 KiB 限制。默认不超时：未设置 `timeoutMs` 时会一直等待，可通过 Pi Web 的 Stop 结束。
+- 消息和 action 分别最多 48 KiB，最多 96 个组件；Pi Web 自身对卡片消息另有 64 KiB 限制。默认不超时：未设置 `timeoutMs` 时会一直等待，可通过 Pi Web 的 Stop 结束。
 
 ### A2UI 1.0 支持清单
 
@@ -103,7 +137,8 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 | ❌ | 外部媒体 URL | Pi Web 沙箱禁止外部资源网络访问 |
 | ❌ | 模板内输入和按钮 | 模板仅支持只读展示 |
 | ❌ | 密码输入 | 不应通过卡片收集密码或其他秘密 |
-| ❌ | `Chart`、`Table`、`Mermaid` | DSH 扩展组件，不属于 Google 基础目录 |
+| ✅ | `Block` 扩展组件 | 本扩展自定义，**不属于 A2UI 基础目录**；见“扩展组件” |
+| ❌ | `Mermaid`、`ECharts`、3D、地图等 | 所需引擎放不进卡片限制，显示源码 |
 
 ### 弹窗
 
@@ -216,7 +251,7 @@ C:\projects\pi-web-ui\pi-genui-a2ui
 }
 ```
 
-`ChoicePicker` 的值始终是字符串数组，单选最多一个值。模型应在 action context 中包含需要提交的值；没有包含的数据不会自动发送。
+`ChoicePicker` 的值始终是字符串数组，单选最多一个值。模型应在 action context 中包含需要提交的值；没有包含的数据不会自动发送。例外：表单只有一个提交按钮且完全省略 `context` 时，翻译层会带上全部输入；带 `@checks` 的输入缺失时也会补入。显式写 `"context": {}` 则不发送数据。
 
 ## 生命周期与隐私
 

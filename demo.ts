@@ -4,6 +4,49 @@ const image = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAA8CAIAAAAiz+n
 const audio = "data:audio/wav;base64,UklGRv////9XQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgATElTVBoAAABJTkZPSVNGVA0AAABMYXZmNjEuNy4xMDAAAGRhdGH/////gICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgA==";
 const video = "data:video/mp4;base64,AAAAJGZ0eXBpc29tAAACAGlzb21pc282aXNvMmF2YzFtcDQxAAAC5G1vb3YAAABsbXZoZAAAAAAAAAAAAAAAAAAAA+gAAAAAAAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIAAAHndHJhawAAAFx0a2hkAAAAAwAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAQAAAAAAQAAAAEAAAAAABg21kaWEAAAAgbWRoZAAAAAAAAAAAAAAAAAAAQAAAAAAAVcQAAAAAAC1oZGxyAAAAAAAAAAB2aWRlAAAAAAAAAAAAAAAAVmlkZW9IYW5kbGVyAAAAAS5taW5mAAAAFHZtaGQAAAABAAAAAAAAAAAAAAAkZGluZgAAABxkcmVmAAAAAAAAAAEAAAAMdXJsIAAAAAEAAADuc3RibAAAAKJzdHNkAAAAAAAAAAEAAACSYXZjMQAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAQABAASAAAAEgAAAAAAAAAARVMYXZjNjEuMTkuMTAxIGxpYngyNjQAAAAAAAAAAAAAABj//wAAACxhdmNDAULACv/hABVnQsAK2nsBEAAAAwAQAAADACjxImoBAARozg/IAAAAEHBhc3AAAAABAAAAAQAAABBzdHRzAAAAAAAAAAAAAAAQc3RzYwAAAAAAAAAAAAAAFHN0c3oAAAAAAAAAAAAAAAAAAAAQc3RjbwAAAAAAAAAAAAAAKG12ZXgAAAAgdHJleAAAAAAAAAABAAAAAQAAAAAAAAAAAAAAAAAAAGF1ZHRhAAAAWW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALGlsc3QAAAAkqXRvbwAAABxkYXRhAAAAAQAAAABMYXZmNjEuNy4xMDAAAABwbW9vZgAAABBtZmhkAAAAAAAAAAEAAABYdHJhZgAAACR0ZmhkAAAAOQAAAAEAAAAAAAADCAAAQAAAAAAOAQEAAAAAABR0ZmR0AQAAAAAAAAAAAAAAAAAAGHRydW4AAAAFAAAAAQAAAHgCAAAAAAAAFm1kYXQAAAAKZYiEOiYoAAkC4AAAAENtZnJhAAAAK3RmcmEBAAAAAAAAAQAAAAAAAAABAAAAAAAAAAAAAAAAAAADCAEBAQAAABBtZnJvAAAAAAAAAEM=";
 
+const block = (id: string, spec: Record<string, unknown>) => ({ id, component: "Block", spec });
+
+const dataBlocks = [
+  block("hero", { type: "hero", label: "本周", value: "99.9%", title: "服务可用性", subtitle: "hero 封面数字", delta: "+0.2%" }),
+  block("stat", { type: "stat", label: "stat：订单数", value: "1,280", delta: "+12%", spark: [3, 5, 4, 8, 6, 9] }),
+  block("progress", { type: "progress", label: "progress：季度目标", value: 72, target: 90 }),
+  block("table", { type: "table", title: "table：点表头排序", columns: ["语言", "评分"], rows: [["TypeScript", 9], ["Python", 8], ["Go", 7]], filter: true }),
+  block("bars", { type: "chart", title: "chart：柱状图", data: [{ label: "一月", value: 30 }, { label: "二月", value: 48 }, { label: "三月", value: 41 }] }),
+  block("line", { type: "chart", title: "chart：折线图", kind: "line", series: [{ label: "访问", data: [{ label: "周一", value: 12 }, { label: "周二", value: 19 }, { label: "周三", value: 15 }] }] }),
+  block("donut", { type: "chart", title: "chart：环形图", kind: "donut", data: [{ label: "网页", value: 60 }, { label: "移动端", value: 40 }] }),
+  block("keyvalue", { type: "keyvalue", title: "keyvalue", pairs: [{ key: "版本", value: "0.3.0" }, { key: "状态", value: "运行中" }] }),
+  block("json", { type: "json", title: "json", value: JSON.stringify({ name: "demo", enabled: true }, null, 2) }),
+];
+
+const extraBlocks = [
+  block("callout", { type: "callout", tone: "warning", title: "callout", content: "这是一条提示。" }),
+  block("badge", { type: "badge", tone: "success", label: "badge：已通过" }),
+  block("steps", { type: "steps", title: "steps", current: 1, steps: [{ title: "设计", desc: "已完成" }, { title: "开发" }, { title: "发布" }] }),
+  block("timeline", { type: "timeline", title: "timeline", items: [{ time: "09:00", title: "开始" }, { time: "18:00", title: "结束" }] }),
+  block("plainlist", { type: "list", title: "list", items: [{ title: "第一项", desc: "带说明" }, "第二项"] }),
+  block("code", { type: "code", lang: "ts", code: "const answer: number = 42;" }),
+  block("diff", { type: "diff", diffs: [{ path: "config.ts", oldText: "port: 3000", newText: "port: 8080" }] }),
+  block("tree", { type: "file-tree", title: "file-tree", items: [{ name: "src", children: [{ name: "index.ts" }] }, { name: "README.md" }] }),
+  block("accordion", { type: "accordion", items: [{ title: "accordion：点击展开", items: [{ type: "text", content: "折叠内容。" }] }] }),
+  block("quiz", { type: "quiz", title: "quiz", question: "1 + 1 = ?", options: [{ label: "2", correct: true }, { label: "3" }], explanation: "只在卡片内判题。" }),
+  block("compare", { type: "compare", title: "compare", before: { src: image, label: "改动前" }, after: { src: image, label: "改动后" } }),
+  block("carousel", { type: "carousel", title: "carousel", items: [{ type: "stat", label: "卡片一", value: "1" }, { type: "stat", label: "卡片二", value: "2" }, { type: "stat", label: "卡片三", value: "3" }] }),
+  block("imagegroup", { type: "image-group", title: "image-group", items: [{ src: image, caption: "图一" }, { src: image, caption: "图二" }] }),
+  block("blocks", { type: "blocks", title: "blocks", rows: [{ label: "字节", cells: ["1", "0", "1", "1"] }], caption: "每格一位" }),
+  block("arrow", { type: "arrow", label: "arrow" }),
+  block("spacer", { type: "spacer" }),
+  block("avatar", { type: "avatar", name: "avatar 张三" }),
+  block("breadcrumb", { type: "breadcrumb", items: ["breadcrumb", "项目", "设置"] }),
+  block("popover", { type: "popover", label: "popover：查看说明", content: "补充说明。" }),
+  block("link", { type: "link", label: "link（不可点击）", href: "https://example.com" }),
+  block("copy", { type: "copy", label: "copy（点一下选中）", text: "npm run build" }),
+  block("svg", { type: "svg", title: "svg", code: "<svg xmlns='http://www.w3.org/2000/svg' width='120' height='40'><rect width='120' height='40' rx='8' fill='#245bce'/><circle cx='20' cy='20' r='10' fill='#fff'/></svg>" }),
+  block("entity", { type: "entity-card", name: "entity-card", description: "人物或产品摘要。", metadata: [{ label: "类型", value: "示例" }] }),
+  block("xpost", { type: "x-post", author: { name: "x-post 示例", handle: "demo" }, posts: [{ text: "发布前预览草稿。" }] }),
+  block("linkedin", { type: "linkedin-post", author: { name: "linkedin-post 示例", headline: "工程师" }, text: "发布前预览草稿。" }),
+  block("source", { type: "mermaid", code: "graph TD; 源码-->仅显示" }),
+];
+
 export const demoMessages = [{
   version: "1.0",
   createSurface: {
@@ -16,7 +59,13 @@ export const demoMessages = [{
         { title: "布局与文本", child: "layout" },
         { title: "图片与媒体", child: "media" },
         { title: "输入与提交", child: "form" },
+        { title: "数据与图表", child: "data" },
+        { title: "扩展组件", child: "extra" },
       ] },
+      { id: "data", component: "Column", children: dataBlocks.map((item) => item.id) },
+      { id: "extra", component: "Column", children: extraBlocks.map((item) => item.id) },
+      ...dataBlocks,
+      ...extraBlocks,
       { id: "layout", component: "Column", children: ["row", "card", "divider", "list", "modal"] },
       { id: "row", component: "Row", children: ["icon", "rowText"] },
       { id: "icon", component: "Icon", name: "check" },

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { blockTypes, isDrawable, prepareBlock } from "../blocks.ts";
 import extension from "../extension.ts";
 import { validateAction, validateMessages } from "../protocol.ts";
 import { action, inlineAdvancedMessages, messages } from "./example.mjs";
@@ -31,6 +32,7 @@ function setup() {
     display: tools.get("a2ui_render"),
     demoTool: tools.get("a2ui_demo"),
     demo: commands.get("a2ui-demo"),
+    commands,
     events,
     userMessages,
     ctx,
@@ -39,7 +41,8 @@ function setup() {
 }
 
 test("demo command requests the inline demo and its tool claims a conversation card", async () => {
-  const { demo, demoTool, events, userMessages, ctx, answer } = setup();
+  const { demo, demoTool, commands, events, userMessages, ctx, answer } = setup();
+  assert.equal(commands.has("a2ui-view"), false);
   await demo.handler("", ctx);
   assert.match(userMessages[0], /a2ui_demo/);
   assert.match(userMessages[0], /对话/);
@@ -60,9 +63,17 @@ test("demo command requests the inline demo and its tool claims a conversation c
   assert.equal(result.details.status, "submitted");
   const kinds = new Set(result.details.messages[0].createSurface.components.map((component) => component.component));
   assert.deepEqual([...kinds].sort(), [
-    "AudioPlayer", "Button", "Card", "CheckBox", "ChoicePicker", "Column", "DateTimeInput",
+    "AudioPlayer", "Block", "Button", "Card", "CheckBox", "ChoicePicker", "Column", "DateTimeInput",
     "Divider", "Icon", "Image", "List", "Modal", "Row", "Slider", "Tabs", "Text", "TextField", "Video",
   ].sort());
+  // Every extended node type has a drawable example in the demo.
+  const specs = result.details.messages[0].createSurface.components.filter((component) => component.component === "Block").map((component) => component.spec);
+  assert.deepEqual([...new Set(specs.filter(isDrawable).map((spec) => spec.type))].sort(), Object.keys(blockTypes).sort());
+  for (const spec of specs.filter(isDrawable)) {
+    const notes = [];
+    prepareBlock(spec, notes);
+    assert.deepEqual(notes, [], spec.type);
+  }
   assert.deepEqual(validateAction(validateMessages(result.details.messages), submission), submission);
 });
 

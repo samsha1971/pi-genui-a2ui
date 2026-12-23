@@ -5,33 +5,14 @@ import { DataModel } from "@a2ui/web_core/state";
 import { ActionMessageSchema } from "@a2ui/web_core/v1_0";
 import { checkInput, parseInputChecks, type InputCheck } from "./checks.ts";
 import { isAllowedFunction, safeCatalog, validateFormatString, validatePath, validateRegexPattern } from "./expressions.ts";
+import { CATALOG, componentKeys, MAX_COMPONENTS } from "./translate.ts";
+import { withoutBlockSpecs } from "./blocks.ts";
 
-export const CATALOG = "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json";
+export { CATALOG };
 const MAX_BYTES = 48 * 1024;
-const MAX_COMPONENTS = 32;
 const MAX_TEMPLATES = 4;
 const MAX_TEMPLATE_ITEMS = 32;
 const MAX_EXPANDED_TEMPLATE_ITEMS = 128;
-const componentKeys: Record<string, readonly string[]> = {
-  Column: ["children", "justify", "align"],
-  Row: ["children", "justify", "align"],
-  List: ["children", "direction", "align"],
-  Card: ["child"],
-  Tabs: ["tabs"],
-  Modal: ["trigger", "content"],
-  Divider: ["axis"],
-  Icon: ["name"],
-  Image: ["url", "description", "fit", "variant"],
-  AudioPlayer: ["url", "description"],
-  Video: ["url", "posterUrl"],
-  Text: ["text", "variant"],
-  TextField: ["label", "value", "placeholder", "variant"],
-  CheckBox: ["label", "value"],
-  ChoicePicker: ["label", "value", "variant", "options", "displayStyle", "filterable"],
-  Slider: ["label", "value", "min", "max", "steps"],
-  DateTimeInput: ["label", "value", "enableDate", "enableTime", "min", "max"],
-  Button: ["child", "variant", "action"],
-};
 const inputComponents = ["TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"];
 type JsonObject = Record<string, unknown>;
 type DateBound = { value: unknown; inputPath?: string };
@@ -60,7 +41,7 @@ function isFunctionCall(value: unknown): value is JsonObject {
 
 function keys(value: JsonObject, allowed: readonly string[], where: string): void {
   for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) throw new Error(`${where}: unsupported property ${key}`);
+    if (!allowed.includes(key)) throw new Error(`${where}: unsupported property ${key}; allowed: ${allowed.join(", ")}`);
   }
 }
 
@@ -373,7 +354,7 @@ function validateTemplates(
 export function validateMessages(value: unknown, options?: { requireAction?: boolean }): ValidatedSurface {
   if (!Array.isArray(value) || value.length < 1 || value.length > 8) throw new Error("Provide 1 to 8 A2UI messages");
   if (Buffer.byteLength(JSON.stringify(value), "utf8") > MAX_BYTES) throw new Error("A2UI messages exceed 48 KiB");
-  safeJson(value, 0, false, true, false, true);
+  safeJson(value.map(withoutBlockSpecs), 0, false, true, false, true);
 
   let surfaceId: string | undefined;
   const components = new Map<string, JsonObject>();
@@ -385,7 +366,7 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
       const id = string(component.id, "component.id");
       const name = string(component.component, `${id}.component`);
       const allowed = componentKeys[name];
-      if (!allowed) throw new Error(`Unsupported component: ${name}`);
+      if (!allowed) throw new Error(`Unsupported component: ${name}; allowed: ${Object.keys(componentKeys).join(", ")}`);
       if (name === "Slider" && ("minValue" in component || "maxValue" in component)) {
         throw new Error(`${id}: Slider uses min and max, not minValue or maxValue`);
       }
@@ -401,6 +382,7 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
       if (name === "Icon" && component.name && typeof component.name === "object" && "svgPath" in component.name) {
         keys(object(component.name, `${id}.name`), ["svgPath"], `${id}.name`);
       }
+      if (name === "Block") object(component.spec, `${id}.spec`);
       if (name === "Image") validateMediaProperty(component.url, id, "image");
       if (name === "AudioPlayer") validateMediaProperty(component.url, id, "audio");
       if (name === "Video") {
@@ -432,7 +414,7 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
         }
       }
       components.set(id, component);
-      if (components.size > MAX_COMPONENTS) throw new Error("Surface exceeds 32 components");
+      if (components.size > MAX_COMPONENTS) throw new Error(`Surface exceeds ${MAX_COMPONENTS} components`);
     }
   }
   for (const [index, raw] of value.entries()) {
