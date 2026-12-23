@@ -52,14 +52,13 @@ function string(value: unknown, where: string): string {
 
 function pathsOverlap(left: string, right: string): boolean {
   const segments = (path: string) => path.split("/").filter(Boolean).map((part) => {
-    const decoded = part.replace(/~1/g, "/").replace(/~0/g, "~");
-    return /^\d+$/.test(decoded) ? decoded.replace(/^0+(?=\d)/, "") : decoded;
+    return part.replace(/~1/g, "/").replace(/~0/g, "~");
   });
   const a = segments(left), b = segments(right);
   return a.slice(0, Math.min(a.length, b.length)).every((part, index) => part === b[index]);
 }
 
-function safeJson(value: unknown, depth = 0, userInput = false, allowFormatting = false, allowInterpolation = false, allowRelative = false): void {
+function safeJson(value: unknown, depth = 0, userInput = false, allowFormatting = false, allowInterpolation = false, allowRelative = false, allowReservedAtKeys = false): void {
   if (depth > 24) throw new Error("JSON nesting exceeds 24 levels");
   if (typeof value === "string") {
     if (value.length > 8000 || (!userInput && value.includes("${") && !allowInterpolation)) throw new Error("Text is too long or contains an unsupported expression");
@@ -69,12 +68,12 @@ function safeJson(value: unknown, depth = 0, userInput = false, allowFormatting 
   if (value === null || typeof value === "boolean" || (typeof value === "number" && Number.isFinite(value))) return;
   if (Array.isArray(value)) {
     if (value.length > 128) throw new Error("Array exceeds 128 items");
-    for (const item of value) safeJson(item, depth + 1, userInput, allowFormatting, false, allowRelative);
+    for (const item of value) safeJson(item, depth + 1, userInput, allowFormatting, false, allowRelative, allowReservedAtKeys);
     return;
   }
   const record = object(value, "JSON value");
   if (Object.keys(record).length > 128) throw new Error("Object exceeds 128 properties");
-  if (Object.prototype.hasOwnProperty.call(record, "@call")) {
+  if (!allowReservedAtKeys && Object.prototype.hasOwnProperty.call(record, "@call")) {
     if (!allowFormatting || typeof record["@call"] !== "string" || !isAllowedFunction(record["@call"])) {
       throw new Error("Unsupported A2UI function");
     }
@@ -90,13 +89,41 @@ function safeJson(value: unknown, depth = 0, userInput = false, allowFormatting 
   }
   for (const [key, item] of Object.entries(record)) {
     if (["__proto__", "prototype", "constructor"].includes(key) ||
-        (key.startsWith("@") && key !== "@path" &&
+        (!allowReservedAtKeys && key.startsWith("@") && key !== "@path" &&
           !(["@checks", "@accessibility"].includes(key) && allowFormatting && !userInput))) {
       throw new Error(`Unsupported JSON property: ${key}`);
     }
-    if (key === "@path") validatePath(item, allowRelative);
-    safeJson(item, depth + 1, userInput, allowFormatting, false, allowRelative);
+    if (!allowReservedAtKeys && key === "@path") validatePath(item, allowRelative);
+    safeJson(item, depth + 1, userInput, allowFormatting, false, allowRelative, allowReservedAtKeys);
   }
+}
+
+function withoutDataModelValues(message: unknown): unknown {
+  if (!message || typeof message !== "object") return message;
+  const record = message as JsonObject;
+  if ("createSurface" in record && record.createSurface && typeof record.createSurface === "object") {
+    const createSurface = { ...(record.createSurface as JsonObject) };
+    if ("dataModel" in createSurface) createSurface.dataModel = {};
+    return { ...record, createSurface };
+  }
+  if ("updateDataModel" in record && record.updateDataModel && typeof record.updateDataModel === "object") {
+    const updateDataModel = { ...(record.updateDataModel as JsonObject) };
+    if ("value" in updateDataModel) updateDataModel.value = null;
+    return { ...record, updateDataModel };
+  }
+  return record;
+}
+
+function withoutActionContextValues(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const record = value as JsonObject;
+  if (!record.action || typeof record.action !== "object" || Array.isArray(record.action)) return record;
+  const action = { ...(record.action as JsonObject) };
+  if ("context" in action && action.context && typeof action.context === "object" && !Array.isArray(action.context)) {
+    const context = action.context as JsonObject;
+    action.context = Object.fromEntries(Object.keys(context).map((key) => [key, key === "@path" ? context[key] : null]));
+  }
+  return { ...record, action };
 }
 
 function binding(value: unknown, where: string): string {
@@ -354,7 +381,7 @@ function validateTemplates(
 export function validateMessages(value: unknown, options?: { requireAction?: boolean }): ValidatedSurface {
   if (!Array.isArray(value) || value.length < 1 || value.length > 8) throw new Error("Provide 1 to 8 A2UI messages");
   if (Buffer.byteLength(JSON.stringify(value), "utf8") > MAX_BYTES) throw new Error("A2UI messages exceed 48 KiB");
-  safeJson(value.map(withoutBlockSpecs), 0, false, true, false, true);
+  safeJson(value.map(withoutBlockSpecs).map(withoutDataModelValues), 0, false, true, false, true);
 
   let surfaceId: string | undefined;
   const components = new Map<string, JsonObject>();
@@ -432,11 +459,15 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
       surfaceId = string(body.surfaceId, "surfaceId");
       if (body.catalogId !== CATALOG) throw new Error(`catalogId must be ${CATALOG}`);
       if (body.components !== undefined) addComponents(body.components);
-      if (body.dataModel !== undefined) object(body.dataModel, "createSurface.dataModel");
+      if (body.dataModel !== undefined) {
+        object(body.dataModel, "createSurface.dataModel");
+        safeJson(body.dataModel, 3, false, false, false, false, true);
+      }
     } else {
       if (!surfaceId || body.surfaceId !== surfaceId) throw new Error(`${kind} must target the previously created surface`);
       if (kind === "updateDataModel") {
         keys(body, ["surfaceId", "path", "value"], kind);
+        if (body.value !== undefined) safeJson(body.value, 3, false, false, false, false, true);
       } else {
         keys(body, ["surfaceId", "components"], kind);
         addComponents(body.components);
@@ -631,7 +662,7 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
 }
 
 export function validateAction(surface: ValidatedSurface, value: unknown): unknown {
-  safeJson(value, 0, true);
+  safeJson(withoutActionContextValues(value), 0, true);
   if (Buffer.byteLength(JSON.stringify(value), "utf8") > MAX_BYTES) throw new Error("Action exceeds 48 KiB");
   const envelope = object(value, "action message");
   keys(envelope, ["version", "action"], "action message");
@@ -645,14 +676,25 @@ export function validateAction(surface: ValidatedSurface, value: unknown): unkno
   if (Number.isNaN(Date.parse(action.timestamp))) throw new Error("Action timestamp is invalid");
   const expectedKeys = Object.keys(expected.context).sort();
   if (JSON.stringify(Object.keys(action.context).sort()) !== JSON.stringify(expectedKeys)) throw new Error("Action context keys do not match the button");
-  const valuesByPath = new Map<string, unknown>();
+  const valuesByPath = new Map<string, { key: string; value: unknown }[]>();
   const keysByPath = new Map<string, string>();
+  const assertConsistentPathValues = (path: string, entries: { key: string; value: unknown }[]): void => {
+    const [first, ...rest] = entries;
+    for (const entry of rest) {
+      if (JSON.stringify(entry.value) !== JSON.stringify(first.value)) {
+        throw new Error(`Action context has conflicting values for ${path}`);
+      }
+    }
+  };
   for (const key of expectedKeys) {
     const spec = expected.context[key];
     const actual = action.context[key];
+    safeJson(actual, 3, true, false, false, false, true);
     if (spec && typeof spec === "object" && !Array.isArray(spec) && "@path" in spec) {
       const path = binding(spec, `context.${key}`);
-      valuesByPath.set(path, actual);
+      const entries = valuesByPath.get(path) ?? [];
+      entries.push({ key, value: actual });
+      valuesByPath.set(path, entries);
       keysByPath.set(path, key);
       const input = surface.inputs.get(path);
       if ([...surface.inputs].some(([inputPath, component]) =>
@@ -687,10 +729,15 @@ export function validateAction(surface: ValidatedSurface, value: unknown): unkno
       throw new Error(`Action context value ${key} does not match its definition`);
     }
   }
+  for (const [path, entries] of valuesByPath) {
+    if (!surface.inputs.has(path) || entries.length < 2) continue;
+    assertConsistentPathValues(path, entries);
+  }
   const getCheckedValue = (path: string): unknown => {
     if (surface.staticValues.has(path)) return surface.staticValues.get(path);
-    if (!valuesByPath.has(path)) throw new Error(`Missing checked input ${path}`);
-    return valuesByPath.get(path);
+    const entries = valuesByPath.get(path);
+    if (!entries?.length) throw new Error(`Missing checked input ${path}`);
+    return entries.at(-1)?.value;
   };
   for (const [path, bounds] of surface.dateBounds) {
     if (!valuesByPath.has(path)) continue;
