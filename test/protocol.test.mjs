@@ -550,6 +550,16 @@ test("validates logical combinations of input checks", () => {
   assert.throws(() => validateAction(checkboxSurface, checkbox.submission), /Agreement required/);
 });
 
+test("rejects action context bindings that overlap mutable inputs", () => {
+  const { form } = inputForm({ component: "TextField", label: "Name" }, "");
+  const button = form[1].updateComponents.components.find((component) => component.id === "submit");
+  button.action.event.context = { parent: { "@path": "/" } };
+  assert.throws(() => validateMessages(form), /overlapping bindings/);
+
+  button.action.event.context = { parent: { "@path": "/other" } };
+  assert.doesNotThrow(() => validateMessages(form));
+});
+
 test("validates cross-field input and button checks against submitted values", () => {
   const form = structuredClone(messages);
   const components = form[1].updateComponents.components;
@@ -592,6 +602,8 @@ test("validates checks against immutable model values rather than forged context
   const submitted = structuredClone(action);
   submitted.action.context.allowed = true;
   assert.doesNotThrow(() => validateAction(validateMessages(form), submitted));
+  submitted.action.context.allowed = false;
+  assert.throws(() => validateAction(validateMessages(form), submitted), /immutable model/);
   form[2].updateDataModel.value.allowed = false;
   assert.throws(() => validateAction(validateMessages(form), submitted), /Not allowed/);
   button["@checks"] = [{ condition: { "@call": "and", args: { values: [true, false] } } }];

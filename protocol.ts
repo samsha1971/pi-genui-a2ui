@@ -553,6 +553,12 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
         const path = binding(action.context[action.userMessage.contextKey], "action userMessage");
         if (!inputs.has(path)) staticValues.set(path, model.dataModel.get(path));
       }
+      for (const spec of Object.values(action.context)) {
+        if (spec && typeof spec === "object" && !Array.isArray(spec) && "@path" in spec) {
+          const path = binding(spec, "action context");
+          if (!inputs.has(path)) staticValues.set(path, model.dataModel.get(path));
+        }
+      }
     }
     if ([...components.values()].some((component) =>
       ["Column", "Row", "List"].includes(String(component.component)) && !Array.isArray(component.children))) {
@@ -607,6 +613,16 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
       const max = dateBoundNumber(bounds.max, mode, getInitial);
       if (min !== undefined && max !== undefined && min > max) throw new Error("Invalid date/time bounds");
       dateBounds.set(path, bounds);
+    }
+    for (const action of actions.values()) {
+      for (const value of Object.values(action.context)) {
+        if (!value || typeof value !== "object" || Array.isArray(value) || !("@path" in value)) continue;
+        const path = binding(value, "action context");
+        const overlapping = [...inputs.keys()].filter((inputPath) => pathsOverlap(path, inputPath));
+        if (overlapping.some((inputPath) => inputPath !== path)) {
+          throw new Error(`Action context has overlapping bindings: ${path} overlaps an input binding`);
+        }
+      }
     }
   } finally {
     processor.dispose();
@@ -749,5 +765,14 @@ export function validateAction(surface: ValidatedSurface, value: unknown): unkno
   }
   const expectedMessage = typeof message === "string" && message ? message : undefined;
   if (action.userMessage !== expectedMessage) throw new Error("Action userMessage does not match its definition");
+  for (const [key, spec] of Object.entries(expected.context)) {
+    if (spec && typeof spec === "object" && !Array.isArray(spec) && "@path" in spec) {
+      const path = binding(spec, `context.${key}`);
+      if (!surface.inputs.has(path) && surface.staticValues.has(path) &&
+          JSON.stringify(surface.staticValues.get(path)) !== JSON.stringify(action.context[key])) {
+        throw new Error(`Action context value ${key} does not match the immutable model`);
+      }
+    }
+  }
   return parsed.data;
 }
