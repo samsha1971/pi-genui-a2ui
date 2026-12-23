@@ -592,6 +592,8 @@ test("validates checks against immutable model values rather than forged context
   const submitted = structuredClone(action);
   submitted.action.context.allowed = true;
   assert.doesNotThrow(() => validateAction(validateMessages(form), submitted));
+  submitted.action.context.allowed = false;
+  assert.throws(() => validateAction(validateMessages(form), submitted), /immutable model/);
   form[2].updateDataModel.value.allowed = false;
   assert.throws(() => validateAction(validateMessages(form), submitted), /Not allowed/);
   button["@checks"] = [{ condition: { "@call": "and", args: { values: [true, false] } } }];
