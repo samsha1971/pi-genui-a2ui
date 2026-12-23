@@ -550,6 +550,16 @@ test("validates logical combinations of input checks", () => {
   assert.throws(() => validateAction(checkboxSurface, checkbox.submission), /Agreement required/);
 });
 
+test("rejects action context bindings that overlap mutable inputs", () => {
+  const { form } = inputForm({ component: "TextField", label: "Name" }, "");
+  const button = form[1].updateComponents.components.find((component) => component.id === "submit");
+  button.action.event.context = { parent: { "@path": "/" } };
+  assert.throws(() => validateMessages(form), /overlapping bindings/);
+
+  button.action.event.context = { parent: { "@path": "/other" } };
+  assert.doesNotThrow(() => validateMessages(form));
+});
+
 test("validates cross-field input and button checks against submitted values", () => {
   const form = structuredClone(messages);
   const components = form[1].updateComponents.components;

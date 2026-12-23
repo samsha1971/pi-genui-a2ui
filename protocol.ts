@@ -614,6 +614,16 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
       if (min !== undefined && max !== undefined && min > max) throw new Error("Invalid date/time bounds");
       dateBounds.set(path, bounds);
     }
+    for (const action of actions.values()) {
+      for (const value of Object.values(action.context)) {
+        if (!value || typeof value !== "object" || Array.isArray(value) || !("@path" in value)) continue;
+        const path = binding(value, "action context");
+        const overlapping = [...inputs.keys()].filter((inputPath) => pathsOverlap(path, inputPath));
+        if (overlapping.some((inputPath) => inputPath !== path)) {
+          throw new Error(`Action context has overlapping bindings: ${path} overlaps an input binding`);
+        }
+      }
+    }
   } finally {
     processor.dispose();
   }
