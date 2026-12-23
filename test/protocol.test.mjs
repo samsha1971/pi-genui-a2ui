@@ -56,6 +56,56 @@ test("supports createSurface with inline components and data model", () => {
   assert.throws(() => validateMessages([]), /1 to 8/);
 });
 
+test("allows @id/@type inside data-model values but keeps reserved directive and proto protections", () => {
+  const withReservedDataKeys = structuredClone(messages);
+  withReservedDataKeys[0].createSurface.dataModel = { "@id": "surface-root", "@type": "SurfaceModel" };
+  withReservedDataKeys[2].updateDataModel.value = {
+    value: "Example",
+    language: ["ts"],
+    tests: true,
+    "@id": "item-1",
+    "@type": "Project",
+    details: { "@id": "details-1", "@type": "Details" },
+    history: [{ "@id": "change-1", "@type": "Change" }],
+  };
+  const surface = validateMessages(withReservedDataKeys);
+  assert.deepEqual(validateAction(surface, action), action);
+
+  const invalidDirective = structuredClone(messages);
+  invalidDirective[1].updateComponents.components.find((component) => component.id === "name").value = { "@id": "/name" };
+  assert.throws(() => validateMessages(invalidDirective), (error) => {
+    assert.equal(error?.message, "Unsupported JSON property: @id");
+    return true;
+  });
+
+  const protoPoison = structuredClone(messages);
+  const poisonedModel = { value: "Example", language: ["ts"], tests: true };
+  Object.defineProperty(poisonedModel, "__proto__", { value: { polluted: true }, enumerable: true });
+  protoPoison[2].updateDataModel.value = poisonedModel;
+  assert.throws(() => validateMessages(protoPoison), (error) => {
+    assert.equal(error?.message, "Unsupported JSON property: __proto__");
+    return true;
+  });
+});
+
+test("keeps the previous data-model nesting limit while allowing @ keys", () => {
+  const nested = (levels) => {
+    let value = { "@id": "leaf", "@type": "Leaf" };
+    for (let i = 0; i < levels; i++) value = { next: value };
+    return value;
+  };
+  const withinLimit = structuredClone(messages);
+  withinLimit[2].updateDataModel.value = { value: "Example", language: ["ts"], tests: true, entity: nested(19) };
+  assert.doesNotThrow(() => validateMessages(withinLimit));
+
+  const beyondLimit = structuredClone(messages);
+  beyondLimit[2].updateDataModel.value = { value: "Example", language: ["ts"], tests: true, entity: nested(20) };
+  assert.throws(() => validateMessages(beyondLimit), (error) => {
+    assert.equal(error?.message, "JSON nesting exceeds 24 levels");
+    return true;
+  });
+});
+
 test("the documented tool example passes A2UI validation", async () => {
   const readme = await readFile(new URL("../README.md", import.meta.url), "utf8");
   const inlineExample = readme.match(/### 单消息展示示例[\s\S]*?```json\s+([\s\S]*?)\s+```/);
@@ -182,6 +232,69 @@ test("rejects forged actions, extra fields and invalid choice values", () => {
   assert.throws(() => validateAction(surface, extra), /context keys/);
 });
 
+test("accepts bound action context values that contain @id and @type", () => {
+  const form = surfaceWith([
+    { id: "root", component: "Column", children: ["input", "submit"] },
+    { id: "input", component: "TextField", label: "Value", value: { "@path": "/value" } },
+    { id: "submit", component: "Button", child: "label", action: { event: { name: "go", context: {
+      value: { "@path": "/value" }, entity: { "@path": "/entity" },
+    } } } },
+    { id: "label", component: "Text", text: "Submit" },
+  ], {
+    value: "ok",
+    entity: { "@id": "node-1", "@type": "Thing", nested: { "@id": "nested-1", "@type": "NestedThing" } },
+  });
+  const surface = validateMessages(form);
+  const submission = {
+    version: "1.0", action: { name: "go", surfaceId: "main", sourceComponentId: "submit",
+      timestamp: "2026-01-01T00:00:00.000Z", context: {
+        value: "ok",
+        entity: { "@id": "node-1", "@type": "Thing", nested: { "@id": "nested-1", "@type": "NestedThing" } },
+      } },
+  };
+  assert.deepEqual(validateAction(surface, submission), submission);
+});
+
+test("keeps historical action-context nesting limit for root-bound values", () => {
+  const nested = (levels) => {
+    let value = { "@id": "leaf", "@type": "Leaf" };
+    for (let i = 0; i < levels; i++) value = { next: value };
+    return value;
+  };
+  const withinLimit = nested(20);
+  const form = surfaceWith([
+    { id: "root", component: "Column", children: ["submit"] },
+    { id: "submit", component: "Button", child: "label", action: { event: { name: "go", context: { entity: { "@path": "/" } } } } },
+    { id: "label", component: "Text", text: "Submit" },
+  ], withinLimit);
+  const surface = validateMessages(form);
+  const valid = {
+    version: "1.0", action: { name: "go", surfaceId: "main", sourceComponentId: "submit",
+      timestamp: "2026-01-01T00:00:00.000Z", context: { entity: withinLimit } },
+  };
+  assert.deepEqual(validateAction(surface, valid), valid);
+
+  const tooDeep = structuredClone(valid);
+  tooDeep.action.context.entity = nested(21);
+  assert.throws(() => validateAction(surface, tooDeep), (error) => {
+    assert.equal(error?.message, "JSON nesting exceeds 24 levels");
+    return true;
+  });
+});
+
+test("rejects @id in directive positions while allowing it in data-derived action values", () => {
+  const invalidDirective = surfaceWith([
+    { id: "root", component: "Column", children: ["input", "submit"] },
+    { id: "input", component: "TextField", label: "Value", value: { "@path": "/value" } },
+    { id: "submit", component: "Button", child: "label", action: { event: { name: "go", context: { entity: { "@id": "/entity" } } } } },
+    { id: "label", component: "Text", text: "Submit" },
+  ], { value: "ok", entity: { "@id": "node-1", "@type": "Thing" } });
+  assert.throws(() => validateMessages(invalidDirective), (error) => {
+    assert.equal(error?.message, "Unsupported JSON property: @id");
+    return true;
+  });
+});
+
 function surfaceWith(components, data = {}) {
   return [
     { version: "1.0", createSurface: { surfaceId: "main", catalogId: messages[0].createSurface.catalogId } },
@@ -236,6 +349,76 @@ test("accepts omitted event context without accepting forged or invalid context"
     const invalid = structuredClone(emptyContextMessages);
     invalid[0].createSurface.components[0].action.event.context = context;
     assert.throws(() => validateMessages(invalid), /context must be an object/);
+  }
+});
+
+test("accepts literal @path action context when it matches the button definition", () => {
+  const form = surfaceWith([
+    { id: "root", component: "Column", children: ["submit"] },
+    { id: "submit", component: "Button", child: "label", action: { event: { name: "go", context: { "@path": "/e" } } } },
+    { id: "label", component: "Text", text: "Submit" },
+  ]);
+  const surface = validateMessages(form);
+  const submission = {
+    version: "1.0", action: { name: "go", surfaceId: "main", sourceComponentId: "submit",
+      timestamp: "2026-01-01T00:00:00.000Z", context: { "@path": "/e" } },
+  };
+  assert.deepEqual(validateAction(surface, submission), submission);
+});
+
+test("rejects forged literal @path context when the button does not define it", () => {
+  const surface = validateMessages(emptyContextMessages);
+  const payload = JSON.parse(`{
+    "version":"1.0",
+    "action":{
+      "name":"confirm",
+      "surfaceId":"empty",
+      "sourceComponentId":"root",
+      "timestamp":"2026-01-01T00:00:00.000Z",
+      "context":{"@path":"/e"}
+    }
+  }`);
+  assert.throws(() => validateAction(surface, payload), (error) => {
+    assert.equal(error?.message, "Action context keys do not match the button");
+    return true;
+  });
+});
+
+test("rejects own __proto__ action-context keys from JSON.parse payloads", () => {
+  const surface = validateMessages(emptyContextMessages);
+  const payload = JSON.parse(`{
+    "version":"1.0",
+    "action":{
+      "name":"confirm",
+      "surfaceId":"empty",
+      "sourceComponentId":"root",
+      "timestamp":"2026-01-01T00:00:00.000Z",
+      "context":{"__proto__":"polluted"}
+    }
+  }`);
+  assert.throws(() => validateAction(surface, payload), (error) => {
+    assert.equal(error?.message, "Unsupported JSON property: __proto__");
+    return true;
+  });
+});
+
+test("rejects reserved @checks and @accessibility keys in action context", () => {
+  const surface = validateMessages(emptyContextMessages);
+  for (const key of ["@checks", "@accessibility"]) {
+    const payload = JSON.parse(`{
+      "version":"1.0",
+      "action":{
+        "name":"confirm",
+        "surfaceId":"empty",
+        "sourceComponentId":"root",
+        "timestamp":"2026-01-01T00:00:00.000Z",
+        "context":{"${key}":true}
+      }
+    }`);
+    assert.throws(() => validateAction(surface, payload), (error) => {
+      assert.equal(error?.message, `Unsupported JSON property: ${key}`);
+      return true;
+    });
   }
 });
 
@@ -693,6 +876,27 @@ test("validates slider numbers, bounds, steps and forged overlapping bindings", 
   assert.throws(() => validateAction(validateMessages(root.form), root.submission), /overlaps/);
 });
 
+test("treats numeric-looking object keys as distinct JSON Pointer segments", () => {
+  const form = structuredClone(messages);
+  const components = form[1].updateComponents.components;
+  components.find((component) => component.id === "name").value = { "@path": "/1" };
+  components.find((component) => component.id === "language").value = { "@path": "/01" };
+  const event = components.find((component) => component.id === "submit").action.event;
+  event.context.name = { "@path": "/1" };
+  event.context.language = { "@path": "/01" };
+  const model = form[2].updateDataModel.value;
+  model["1"] = "Alice";
+  model["01"] = ["ts"];
+  delete model.name;
+  delete model.language;
+  const surface = validateMessages(form);
+  const submission = structuredClone(action);
+  submission.action.context.name = "Alice";
+  submission.action.context.language = ["ts"];
+  delete submission.action.userMessage;
+  assert.deepEqual(validateAction(surface, submission), submission);
+});
+
 test("reports A2UI 1.0 field names for a number picker", () => {
   const { form, submission } = inputForm({ component: "Slider", minValue: 0, maxValue: 100 }, 50);
   const components = form[1].updateComponents.components;
@@ -754,4 +958,111 @@ test("validates data-bound date bounds using trusted submitted input values", ()
   event.context.start = { "@path": "/start" };
   components.find((component) => component.id === "input").min = { "@path": "/" };
   assert.throws(() => validateMessages(form), /overlaps an input binding/);
+});
+
+test("keeps input-bound date bounds optional when initial bound values are empty or missing", () => {
+  for (const data of [{ start: "", end: "" }, { start: "" }, {}]) {
+    const { form } = inputForm({ component: "DateTimeInput", min: { "@path": "/start" }, max: { "@path": "/end" } }, "");
+    const components = form[1].updateComponents.components;
+    components[0].children.unshift("start");
+    components[0].children.unshift("end");
+    components.push({ id: "start", component: "DateTimeInput", label: "Start", value: { "@path": "/start" } });
+    components.push({ id: "end", component: "DateTimeInput", label: "End", value: { "@path": "/end" } });
+    const event = components.find((component) => component.id === "submit").action.event;
+    event.context.start = { "@path": "/start" };
+    event.context.end = { "@path": "/end" };
+    form[2].updateDataModel.value = { value: "", ...data };
+    assert.doesNotThrow(() => validateMessages(form));
+  }
+});
+
+test("date/time bounds bound to inputs stay compatible when opposite bound is empty", () => {
+  const { form, submission } = inputForm({ component: "DateTimeInput", min: { "@path": "/start" }, max: { "@path": "/end" } }, "2024-02-29");
+  const components = form[1].updateComponents.components;
+  components[0].children.unshift("start");
+  components[0].children.unshift("end");
+  components.push({ id: "start", component: "DateTimeInput", label: "Start", value: { "@path": "/start" } });
+  components.push({ id: "end", component: "DateTimeInput", label: "End", value: { "@path": "/end" } });
+  const event = components.find((component) => component.id === "submit").action.event;
+  event.context.start = { "@path": "/start" };
+  event.context.end = { "@path": "/end" };
+  Object.assign(form[2].updateDataModel.value, { start: "2024-02-01", end: "2024-03-01" });
+  const surface = validateMessages(form);
+  submission.action.context.start = "2024-02-01";
+  submission.action.context.end = "2024-03-01";
+  assert.doesNotThrow(() => validateAction(surface, submission));
+
+  submission.action.context.value = "";
+  submission.action.context.start = "";
+  submission.action.context.end = "";
+  assert.doesNotThrow(() => validateAction(surface, submission));
+
+  submission.action.context.value = "2024-02-29";
+  submission.action.context.start = "";
+  submission.action.context.end = "";
+  assert.doesNotThrow(() => validateAction(surface, submission));
+  submission.action.context.start = "2024-02-01";
+  submission.action.context.end = "";
+  assert.doesNotThrow(() => validateAction(surface, submission));
+  submission.action.context.start = "";
+  submission.action.context.end = "2024-03-01";
+  assert.doesNotThrow(() => validateAction(surface, submission));
+
+  submission.action.context.start = "2024-02-30";
+  submission.action.context.end = "";
+  assert.throws(() => validateAction(surface, submission), /Invalid date\/time/);
+  submission.action.context.start = "";
+  submission.action.context.end = "2024-03-32";
+  assert.throws(() => validateAction(surface, submission), /Invalid date\/time/);
+});
+
+test("keeps DateTime alias bindings consistent and rejects conflicts", () => {
+  const { form, submission } = inputForm({ component: "DateTimeInput", min: { "@path": "/start" }, max: { "@path": "/end" } }, "2024-02-29");
+  const components = form[1].updateComponents.components;
+  components[0].children.unshift("start");
+  components[0].children.unshift("end");
+  components.push({ id: "start", component: "DateTimeInput", label: "Start", value: { "@path": "/start" } });
+  components.push({ id: "end", component: "DateTimeInput", label: "End", value: { "@path": "/end" } });
+  const event = components.find((component) => component.id === "submit").action.event;
+  event.context.start = { "@path": "/start" };
+  event.context.end = { "@path": "/end" };
+  event.context.zValue = { "@path": "/value" };
+  Object.assign(form[2].updateDataModel.value, { start: "2024-02-01", end: "2024-03-01" });
+  const surface = validateMessages(form);
+  submission.action.context.start = "2024-02-01";
+  submission.action.context.end = "2024-03-01";
+  submission.action.context.zValue = "2024-02-29";
+  assert.doesNotThrow(() => validateAction(surface, submission));
+
+  submission.action.context.value = "2024-02-30";
+  submission.action.context.zValue = "2024-02-30";
+  assert.throws(() => validateAction(surface, submission), /Invalid date\/time value for zValue/);
+
+  submission.action.context.value = "2024-02-29";
+  submission.action.context.zValue = "2024-03-01";
+  assert.throws(() => validateAction(surface, submission), /conflicting values for \/value/);
+});
+
+test("uses the last context key for DateTime alias value errors", () => {
+  const { form, submission } = inputForm({ component: "DateTimeInput" }, "2024-02-29");
+  const event = form[1].updateComponents.components.find((component) => component.id === "submit").action.event;
+  event.context.aValue = { "@path": "/value" };
+  event.context.zValue = { "@path": "/value" };
+  const surface = validateMessages(form);
+  submission.action.context.value = "2024-02-30";
+  submission.action.context.aValue = "2024-02-30";
+  submission.action.context.zValue = "2024-02-30";
+  assert.throws(() => validateAction(surface, submission), /Invalid date\/time value for zValue/);
+});
+
+test("rejects conflicting action context values when multiple keys bind one non-date input", () => {
+  const { form, submission } = inputForm({ component: "TextField", label: "Value" }, "initial");
+  const event = form[1].updateComponents.components.find((component) => component.id === "submit").action.event;
+  event.context.alias = { "@path": "/value" };
+  const surface = validateMessages(form);
+  submission.action.context.alias = "initial";
+  assert.doesNotThrow(() => validateAction(surface, submission));
+
+  submission.action.context.alias = "forged";
+  assert.throws(() => validateAction(surface, submission), /conflicting values for \/value/);
 });
