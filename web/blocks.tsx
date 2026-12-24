@@ -255,7 +255,7 @@ function Block({ node }: { node: Node }): React.ReactElement {
         </div>
       );
     }
-    case "badge": return <span className="gx-badge" style={{ color: toneColor[node.tone] }}>{str(node.icon)} {str(node.label ?? node.text)}</span>;
+    case "badge": return <span className="gx-badge" style={{ color: toneColor[node.tone] }}>{node.icon !== undefined && <i aria-hidden="true" className="gx-icon">{str(node.icon)}</i>} {str(node.label ?? node.text)}</span>;
     case "callout": return (
       <div className="gx-callout" role="note" style={{ borderLeftColor: toneColor[node.tone] ?? toneColor.info }}>
         <Title>{node.title}</Title><p>{str(node.content ?? node.text)}</p>
@@ -411,6 +411,7 @@ export const blockStyles = `
   .gx-track i { display: block; height: 100%; border-radius: 4px; background: var(--a2ui-color-primary); }
   .gx-track s { position: absolute; top: -3px; width: 2px; height: 14px; background: currentColor; }
   .gx-badge { display: inline-block; padding: 1px 9px; border: 1px solid currentColor; border-radius: 999px; font-size: 0.85em; }
+  .gx-badge .gx-icon { font-family: var(--a2ui-icon-font-family); font-style: normal; font-weight: normal; font-feature-settings: "liga"; line-height: 1; font-size: 1.05em; margin-right: 1px; vertical-align: -0.15em; }
   .gx-callout { border-left: 3px solid; padding: 6px 12px; background: var(--a2ui-color-surface); border-radius: 6px; white-space: pre-wrap; }
   .gx-steps li[aria-current] { color: var(--a2ui-color-primary); }
   .gx-steps li[data-done] > b::after { content: " ✓"; color: #2f9e73; }

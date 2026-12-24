@@ -629,3 +629,194 @@ test("the bundled skill examples pass validation", async () => {
     assert.deepEqual(translateArguments({ messages }, interactive).messages, messages);
   }
 });
+
+test("oversized inline media is replaced instead of rejected", () => {
+  const image = (id) => ({ id, component: "Image", url: "data:image/png;base64,iVBORw0KGgo" + "A".repeat(7945) });
+  const ids = Array.from({ length: 7 }, (_, i) => `i${i}`);
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG,
+    components: [{ id: "root", component: "Column", children: ids }, ...ids.map(image)],
+  } }] }, false);
+  const surface = validateMessages(translated.messages, { requireAction: false });
+  assert.ok(translated.notes.some((note) => /replaced 1 oversized media component\b/.test(note)));
+  assert.equal([...components(surface).values()].filter((component) => component.component === "Image").length, 6);
+});
+
+test("only the largest inline media are replaced, and text is kept when that is enough", () => {
+  const image = (id, length) => ({ id, component: "Image", url: "data:image/png;base64,iVBORw0KGgo" + "A".repeat(length) });
+  const text = "word ".repeat(200);
+  const ids = Array.from({ length: 9 }, (_, i) => `big${i}`);
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG,
+    components: [{ id: "root", component: "Column", children: ["note", "small", ...ids] },
+      { id: "note", component: "Text", text }, image("small", 21), ...ids.map((id) => image(id, 5801))],
+  } }] }, false);
+  const all = components(validateMessages(translated.messages, { requireAction: false }));
+  assert.equal(ids.filter((id) => all.get(id).component === "Image").length, 8);
+  assert.equal(all.get("small").component, "Image");
+  assert.equal(all.get("note").text, text);
+  assert.ok(!translated.notes.some((note) => /shortened/.test(note)));
+});
+
+test("an inline video poster counts towards the limit when the video URL is bound", () => {
+  const image = (length) => "data:image/png;base64,iVBORw0KGgo" + "A".repeat(length);
+  const images = Array.from({ length: 6 }, (_, index) => ({ id: `i${index}`, component: "Image", url: image(6945) }));
+  const video = { id: "video", component: "Video", url: { "@path": "/video" }, posterUrl: image(7945) };
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG, dataModel: { video: examples.videoData },
+    components: [{ id: "root", component: "Column", children: [...images.map(({ id }) => id), video.id] }, ...images, video],
+  } }] }, false);
+  const all = components(validateMessages(translated.messages, { requireAction: false }));
+  assert.equal(all.get(video.id).component, "Text");
+  for (const image of images) assert.deepEqual(all.get(image.id), image);
+  assert.ok(translated.notes.some((note) => /replaced 1 oversized media component\b/.test(note)));
+});
+
+test("oversized inline media bound through the data model is dropped instead of rejected", () => {
+  const inline = "data:image/png;base64,iVBORw0KGgo" + "A".repeat(7945);
+  const ids = Array.from({ length: 7 }, (_, index) => `i${index}`);
+  const dataModel = Object.fromEntries(ids.map((id) => [id, inline]));
+  const image = (id) => ({ id, component: "Image", url: { "@path": `/${id}` } });
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG, dataModel,
+    components: [{ id: "root", component: "Column", children: ids }, ...ids.map(image)],
+  } }] }, false);
+  const all = components(validateMessages(translated.messages, { requireAction: false }));
+  assert.ok(translated.notes.some((note) => /removed 1 oversized media binding stored in the data model\b/.test(note)));
+  assert.equal([...all.values()].filter((component) => component.component === "Image").length, 6);
+  assert.equal(Object.values(translated.messages[0].createSurface.dataModel).filter((value) => value === null).length, 1);
+});
+
+test("a data model media binding shared by several components is dropped as one", () => {
+  const inline = "data:image/png;base64,iVBORw0KGgo" + "A".repeat(7945);
+  const keys = Array.from({ length: 7 }, (_, index) => `k${index}`);
+  const dataModel = Object.fromEntries(keys.map((key) => [key, inline]));
+  const bodies = keys.flatMap((key, index) => [
+    { id: `a${index}`, component: "Image", url: { "@path": `/${key}` } },
+    { id: `b${index}`, component: "Image", url: { "@path": `/${key}` } },
+  ]);
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG, dataModel,
+    components: [{ id: "root", component: "Column", children: bodies.map(({ id }) => id) }, ...bodies],
+  } }] }, false);
+  const surface = validateMessages(translated.messages, { requireAction: false });
+  const all = components(surface);
+  assert.ok(translated.notes.some((note) => /removed 1 oversized media binding stored in the data model\b/.test(note)));
+  assert.equal([...all.values()].filter((component) => component.component === "Image").length, 12);
+  assert.equal(Object.values(surface.messages[0].createSurface.dataModel).filter((value) => value === null).length, 1);
+});
+
+test("a data model media binding read by an expression is kept", () => {
+  const inline = "data:image/png;base64,iVBORw0KGgo" + "A".repeat(7945);
+  const keys = Array.from({ length: 7 }, (_, index) => `k${index}`);
+  const dataModel = Object.fromEntries(keys.map((key) => [key, inline]));
+  const bodies = keys.map((key, index) => ({ id: `i${index}`, component: "Image", url: { "@path": `/${key}` } }));
+  const caption = { id: "caption", component: "Text", text: { "@call": "formatString", args: { value: "Logo: ${/k0}" } } };
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG, dataModel,
+    components: [{ id: "root", component: "Column", children: [bodies[0].id, caption.id, ...bodies.slice(1).map(({ id }) => id)] },
+      bodies[0], caption, ...bodies.slice(1)],
+  } }] }, false);
+  const all = components(validateMessages(translated.messages, { requireAction: false }));
+  assert.ok(translated.notes.some((note) => /removed 1 oversized media binding stored in the data model\b/.test(note)));
+  assert.equal(all.get(bodies[0].id).component, "Image");
+  assert.equal(translated.messages[0].createSurface.dataModel.k0, inline);
+});
+
+const inlinePng = (length) => "data:image/png;base64,iVBORw0KGgo" + "A".repeat(length);
+const boundKeys = Array.from({ length: 7 }, (_, index) => `k${index}`);
+const boundImages = boundKeys.map((key) => ({ id: key, component: "Image", url: { "@path": `/${key}` } }));
+const boundModel = () => Object.fromEntries(boundKeys.map((key) => [key, inlinePng(7945)]));
+const column = (bodies) => ({ id: "root", component: "Column", children: bodies.map(({ id }) => id) });
+
+test("only the largest media are given up, whether inline or bound, and text is kept", () => {
+  const text = "word ".repeat(100);
+  const bodies = [{ id: "note", component: "Text", text }, { id: "tiny", component: "Image", url: inlinePng(21) },
+    { id: "icon", component: "Image", url: { "@path": "/icon" } }, ...boundImages];
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG, dataModel: { icon: inlinePng(21), ...boundModel(), k0: inlinePng(7001) }, components: [column(bodies), ...bodies],
+  } }] }, false);
+  const all = components(validateMessages(translated.messages, { requireAction: false }));
+  assert.equal(all.get("note").text, text);
+  assert.equal(all.get("tiny").component, "Image");
+  assert.equal(all.get("icon").component, "Image");
+  assert.equal(boundKeys.filter((key) => all.get(key).component === "Image").length, 6);
+  assert.ok(translated.notes.every((note) => !/shortened|media component/.test(note)));
+});
+
+test("oversized media supplied by updateDataModel is dropped instead of rejected", () => {
+  for (const update of [{ path: "/", value: { media: boundModel() } }, { path: "/media", value: boundModel() }]) {
+    const bodies = boundImages.map((image) => ({ ...image, url: { "@path": `/media/${image.id}` } }));
+    const translated = translateArguments({ messages: [
+      { version: "1.0", createSurface: { surfaceId: "card", catalogId: CATALOG, components: [column(bodies), ...bodies] } },
+      { version: "1.0", updateDataModel: { surfaceId: "card", ...update } },
+    ] }, false);
+    const all = components(validateMessages(translated.messages, { requireAction: false }));
+    assert.equal(boundKeys.filter((key) => all.get(key).component === "Image").length, 6);
+  }
+});
+
+test("a video with two dropped bindings is captioned once", () => {
+  const videos = boundKeys.map((key) => ({ id: key, component: "Video",
+    url: { "@path": `/${key}/url` }, posterUrl: { "@path": `/${key}/poster` } }));
+  const dataModel = Object.fromEntries(boundKeys.map((key) => [key, { url: inlinePng(7001), poster: inlinePng(7945) }]));
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG, dataModel, components: [column(videos), ...videos],
+  } }] }, false);
+  const captions = translated.messages[0].createSurface.components.filter((component) => component.variant === "caption");
+  assert.ok(captions.length);
+  for (const caption of captions) assert.equal(caption.text, "Video removed to fit the 48 KiB card limit");
+});
+
+test("oversized inline media inside Block specs are replaced instead of rejected", () => {
+  const image = "data:image/png;base64," + "A".repeat(7900);
+  const blocks = Array.from({ length: 7 }, (_, index) => ({
+    id: `gallery${index}`, component: "Block", spec: { type: "image-group", title: `Gallery ${index}`, items: [image] },
+  }));
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG,
+    components: [{ id: "root", component: "Column", children: blocks.map(({ id }) => id) }, ...blocks],
+  } }] }, false);
+  const all = components(validateMessages(translated.messages, { requireAction: false }));
+  assert.equal([...all.values()].filter((component) => component.component === "Block").length, 6);
+  assert.ok([...all.values()].some((component) => component.component === "Text" && component.variant === "caption"));
+  assert.ok(translated.notes.some((note) => /replaced 1 oversized block/.test(note)));
+});
+
+test("Block media data URIs are not truncated when the card still fits", () => {
+  const image = "data:image/png;base64," + "A".repeat(7900);
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG,
+    components: [
+      { id: "root", component: "Column", children: ["gallery"] },
+      { id: "gallery", component: "Block", spec: { type: "image-group", items: [image] } },
+    ],
+  } }] }, false);
+  const surface = validateMessages(translated.messages, { requireAction: false });
+  assert.equal(components(surface).get("gallery").spec.items[0], image);
+  assert.ok(!translated.notes?.some((note) => /truncated/.test(note)));
+});
+
+test("media read through a parent binding is kept, and a similar path name does not count", () => {
+  const bodies = [...boundImages.map((image) => ({ ...image, url: { "@path": `/m/${image.id}` } })),
+    { id: "parent", component: "Text", text: { "@call": "formatString", args: { value: "${length(value: ${/kept})}" } } },
+    { id: "logo", component: "Image", url: { "@path": "/kept/logo" } },
+    { id: "similar", component: "Text", text: { "@call": "formatString", args: { value: "${/m/k00}" } } }];
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG, dataModel: { m: boundModel(), kept: { logo: inlinePng(7945) } },
+    components: [column(bodies), ...bodies],
+  } }] }, false);
+  const { dataModel } = translated.messages[0].createSurface;
+  assert.equal(dataModel.kept.logo, inlinePng(7945));
+  assert.equal(Object.values(dataModel.m).filter((value) => value === null).length, 2);
+});
+
+test("diagnostics keep distinct categories, count repeats and report how many were omitted", () => {
+  const blocks = Array.from({ length: 16 }, (_, i) => ({ id: `b${i}`, component: "Block", spec: { type: "stat", label: "L", value: i, [`extra${i % 15}`]: true } }));
+  const translated = translateArguments({ messages: [{ version: "1.0", createSurface: {
+    surfaceId: "card", catalogId: CATALOG,
+    components: [{ id: "root", component: "Column", children: blocks.map((block) => block.id) }, ...blocks],
+  } }] }, false);
+  assert.ok(translated.notes.some((note) => note.endsWith("ignored fields extra0 (x2)")));
+  assert.ok(translated.notes.some((note) => /and 3 more distinct diagnostics omitted/.test(note)));
+});

@@ -79,7 +79,7 @@ export function withoutBlockSpecs(message: unknown): unknown {
 
 function clean(value: unknown, notes: string[], depth: number): unknown {
   if (typeof value === "string") {
-    if (value.length <= MAX_STRING) return value;
+    if (value.length <= MAX_STRING || value.startsWith("data:image/")) return value;
     notes.push(`truncated a string of ${value.length} characters to ${MAX_STRING}`);
     return `${cut(value, MAX_STRING)}…`;
   }

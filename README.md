@@ -60,8 +60,9 @@ Pi Web 默认把已完成的工具调用折叠，长回合结束后还会收进�
 ## 预检与诊断
 
 - `a2ui_validate` 检查 `text` 或 `messages`（`interactive: true` 表示按 `a2ui_show` 检查），返回 `valid`、`valid_with_changes` 或 `invalid` 及原因，不向用户显示任何内容。
-- `a2ui_render` 和 `a2ui_show` 的结果会附带诊断：修复了 JSON、截断了内容、忽略了字段或只能显示源码。
-- 展示卡中某个组件校验失败时只替换该组件；超限内容会截断或合并，并记录在诊断中。
+- `a2ui_render` 和 `a2ui_show` 的结果会附带诊断：修复了 JSON、截断了内容、忽略了字段或只能显示源码；重复诊断会合并计数，条数过多时报告省略了多少类。
+- `a2ui_show` 未提供 `text` 或 `messages` 时，会用 `fallbackText` 生成自由回答问题卡。
+- 展示卡中某个组件校验失败时只替换该组件；超限内容会截断文字、合并相邻文字，并把过大的内联媒体（含 Block 图片以及绑定在 `dataModel` 或 `updateDataModel` 中的媒体）降级为说明文字，全部记录在诊断中。
 
 ## 支持范围
 
