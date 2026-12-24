@@ -15,7 +15,7 @@ Put `{type, ...}` nodes in `messages`; they need no IDs and can be nested in row
 - `chart` kind? = bars|line|donut, data [{label,value,color?}] or series [{label,data}], unit?
 - `stat` label, value, delta?, spark? [numbers], size? = hero. `hero` title, subtitle?, value?, label?, delta?
 - `progress` value (0–100), label?, valueLabel?, target? (`variant` ring is drawn as a bar)
-- `callout` content, title?, tone? = info|success|warning|error. `badge` label, tone?
+- `callout` content, title?, tone? = info|success|warning|error. `badge` label, tone?, icon? (Material icon name)
 - `steps` steps [{title,desc?}], current? `timeline` items [{title,desc?,time?}]
 - `keyvalue` pairs [{key,value}]. `list` items (strings or {title,desc})
 - `code` code, lang? `diff` diffs [{path,oldText,newText}]. `json` value. `file-tree` items [{name,children?}]

@@ -5,9 +5,10 @@
 <iframe id="frame" sandbox="allow-scripts" style="width: 600px; height: 1px; border: 0"></iframe>
 <script type="module">
   import { messages, looseMessages, blockMessages, displayMessages, emptyContextMessages, templateMessages, nestedTemplateMessages, advancedMessages, inlineAdvancedMessages, mediaMessages, mediaDisplayMessages, modalMessages, modalDisplayMessages, modalTextTriggerMessages, modalLongMessages, dynamicIconMessages, logicalCheckMessages, buttonCheckMessages, dynamicMediaMessages, actionExpressionMessages } from "/example.mjs";
-  const display = ["#blocks", "#display", "#template", "#nested-template", "#media-display", "#modal-display", "#modal-text", "#modal-long", "#dynamic-icons", "#dynamic-media"].includes(location.hash);
+  const display = ["#blocks", "#blocks-edge", "#display", "#template", "#nested-template", "#media-display", "#modal-display", "#modal-text", "#modal-long", "#dynamic-icons", "#dynamic-media"].includes(location.hash);
   const command = ["#demo", "#demo-light", "#demo-dark"].includes(location.hash);
   const demoTool = location.hash === "#demo-tool";
+  const fallbackQuestion = location.hash === "#fallback-question";
   const themes = {
     light: { "--bg": "#ffffff", "--bg-panel": "#f5f5f5", "--border": "#e0e0e0", "--text": "#1a1a1a", "--text-muted": "#515c6b", "--accent": "#245bce", "--accent-contrast": "#ffffff" },
     dark: { "--bg": "#1a1a1a", "--bg-panel": "#242424", "--border": "#454545", "--text": "#e8e8e8", "--text-muted": "#b7b7b7", "--accent": "#a4c2f4", "--accent-contrast": "#182234" },
@@ -37,7 +38,7 @@
   const replaced = location.hash === "#replaced" ? [{ version: "1.0", createSurface: { surfaceId: "main", catalogId: messages[0].createSurface.catalogId,
     components: [{ id: "root", component: "Text", text: "Server caption" }] } }] : undefined;
   const raw = [{ type: "text", text: "Good content" }, { type: "textarea", label: 42 }];
-  const selectedMessages = replaced ? raw : command ? await (await fetch("/demo.json")).json() : location.hash === "#blocks" ? await (await fetch("/blocks.json")).json() : examples[location.hash] || messages;
+  const selectedMessages = replaced ? raw : command ? await (await fetch("/demo.json")).json() : location.hash === "#blocks" ? await (await fetch("/blocks.json")).json() : location.hash === "#blocks-edge" ? await (await fetch("/blocks-edge.json")).json() : fallbackQuestion ? await (await fetch("/fallback-question.json")).json() : examples[location.hash] || messages;
   const code = await (await fetch("/card.js")).text();
   // As in Pi Web, the result carries the messages the server translated, not the raw arguments.
   const final = location.hash === "#loose" ? await (await fetch("/loose.json")).json() : selectedMessages;
@@ -70,7 +71,9 @@
             : event.data.display
             ? {args: {messages: event.data.messages}, status: 'done', result: {details: {messages: event.data.messages, status:'rendered'}}}
             : {name: event.data.demoTool ? "a2ui_demo" : "a2ui_show",
-              args: event.data.demoTool ? {} : {messages: event.data.messages}, status: 'running'}}),
+              args: event.data.demoTool ? {} : event.data.fallbackQuestion
+                ? {fallbackText: "What should we call the project?"}
+                : {messages: event.data.messages}, status: 'running'}}),
           waiting: !event.data.display && !event.data.replaced,
           done(value) {
             parent.postMessage({type:'answer', value}, '*');
@@ -103,7 +106,7 @@
     window.addEventListener('error', event => parent.postMessage({type:'error', message:String(event.message)}, '*'));
     window.addEventListener('unhandledrejection', event => parent.postMessage({type:'error', message:String(event.reason)}, '*'));
   <\/script>`;
-  frame.addEventListener("load", () => frame.contentWindow.postMessage({ code, messages: selectedMessages, final, replaced, display, command, demoTool, theme: themes[colorScheme], colorScheme }, "*"), { once: true });
+  frame.addEventListener("load", () => frame.contentWindow.postMessage({ code, messages: selectedMessages, final, replaced, display, command, demoTool, fallbackQuestion, theme: themes[colorScheme], colorScheme }, "*"), { once: true });
   // Chromium delivers clicks to this page until the grown sandboxed frame has been painted,
   // so report "ready" only after that. Otherwise the first click of a test can get lost.
   function reportWhenClickable(data) {

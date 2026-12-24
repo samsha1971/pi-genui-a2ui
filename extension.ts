@@ -3,7 +3,7 @@ import { Type } from "typebox";
 import { blockTypes } from "./blocks.ts";
 import { demoMessages } from "./demo.ts";
 import { Fallback } from "./fallback.ts";
-import { CATALOG, validateAction, validateMessages } from "./protocol.ts";
+import { CATALOG, ComponentValidationError, validateAction, validateMessages } from "./protocol.ts";
 import { translateArguments } from "./translate.ts";
 
 const SKILL = "a2ui-cards";
@@ -81,12 +81,12 @@ function validateDisplay(input: unknown[], translationNotes: string[] = []) {
       return { messages: validateMessages(messages, { requireAction: false }).messages, notes };
     } catch (error) {
       const reason = (error as Error).message;
-      const id = /^(\w+)[:.]/.exec(reason)?.[1];
-      const components = messages.flatMap((message) => (message.createSurface ?? message.updateComponents)?.components ?? []);
-      const bad = components.find((component) => component.id === id);
+      const components = messages.flatMap((message) => (message?.createSurface ?? message?.updateComponents)?.components ?? []);
+      const bad = error instanceof ComponentValidationError ? error.component : components.reverse().find((component) =>
+        typeof component?.id === "string" && (reason.startsWith(`${component.id}:`) || reason.startsWith(`${component.id}.`)));
       if (attempt >= 4 || !bad || bad.component === "Button" || (bad.component === "Text" && bad.variant === "caption")) throw error;
       for (const key of Object.keys(bad)) if (key !== "id") delete bad[key];
-      Object.assign(bad, { component: "Text", text: `[无法显示的内容: ${id}]`, variant: "caption" });
+      Object.assign(bad, { component: "Text", text: `[无法显示的内容: ${bad.id}]`, variant: "caption" });
       notes.push(`replaced a component that failed validation (${reason.slice(0, 160)})`);
     }
   }

@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import { validateAction, validateMessages } from "../protocol.ts";
 import { translateArguments } from "../translate.ts";
 import { demoMessages } from "../demo.ts";
-import { inlineAdvancedMessages, looseMessages, displayMessages, emptyContextMessages, templateMessages, nestedTemplateMessages, mediaDisplayMessages, mediaMessages, messages, modalMessages, modalDisplayMessages, dynamicIconMessages, logicalCheckMessages, buttonCheckMessages, dynamicMediaMessages, actionExpressionMessages } from "./example.mjs";
+import { inlineAdvancedMessages, looseMessages, displayMessages, emptyContextMessages, templateMessages, nestedTemplateMessages, mediaDisplayMessages, mediaMessages, messages, modalMessages, modalDisplayMessages, dynamicIconMessages, logicalCheckMessages, buttonCheckMessages, dynamicMediaMessages, actionExpressionMessages, blockEdgeMessages } from "./example.mjs";
 import { createFixtureServer } from "./browser-server.mjs";
 
 const browserPath = process.env.PI_A2UI_BROWSER || [
@@ -63,6 +63,53 @@ try {
   assert.equal(await frame.locator("img[src='x'], .gx script").count(), 0);
   assert.equal(await frame.getByRole("alert").count(), 0);
   if (process.env.PI_A2UI_SHOT) await page.locator("#frame").screenshot({ path: process.env.PI_A2UI_SHOT });
+  validateMessages(translateArguments({ messages: blockEdgeMessages }, false).messages, { requireAction: false });
+  await page.goto(`${url}#blocks-edge`);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
+  await frame.getByText("v1.4").waitFor();
+  await frame.getByText("Now shipping").waitFor();
+  await frame.getByText("All regions").waitFor();
+  await frame.getByText("Passed", { exact: true }).waitFor();
+  const badgeIcon = frame.locator(".gx-badge").filter({ hasText: "Verified" }).locator("i.gx-icon");
+  await frame.getByText("Verified").waitFor();
+  const badgeIconMetrics = await badgeIcon.evaluate(async (element) => {
+    await document.fonts.ready;
+    return { family: getComputedStyle(element).fontFamily, width: element.getBoundingClientRect().width };
+  });
+  assert.equal(await badgeIcon.getAttribute("aria-hidden"), "true");
+  assert.match(badgeIconMetrics.family, /A2UI Material Icons/);
+  assert.ok(badgeIconMetrics.width < 20, `badge icon renders as text (${badgeIconMetrics.width}px)`);
+  assert.equal(await frame.getByRole("progressbar").getAttribute("aria-valuenow"), "100");
+  await frame.getByText("const answer = 42;").waitFor();
+  await frame.getByText("Before", { exact: true }).waitFor();
+  await frame.getByText("After", { exact: true }).waitFor();
+  await frame.getByText("Slide one").waitFor();
+  assert.equal(await frame.getByRole("img", { name: "Dot" }).count(), 1);
+  await frame.getByText("Row A").waitFor();
+  await frame.getByText("12ok").waitFor();
+  await frame.getByText("plain", { exact: true }).waitFor();
+  await frame.getByText("Totals", { exact: true }).waitFor();
+  await frame.getByText("→ then").waitFor();
+  await frame.getByText("Ada Lovelace").waitFor();
+  await frame.getByText("Documentation").waitFor();
+  await frame.getByText("https://example.com/docs").waitFor();
+  await frame.getByText("npm i pi-genui-a2ui").waitFor();
+  await frame.getByText("More", { exact: true }).click();
+  await frame.getByText("Hidden detail").waitFor();
+  await frame.getByText("Home / Docs / API").waitFor();
+  await frame.getByRole("img", { name: "pi logo" }).waitFor();
+  assert.equal(await frame.getByText("Stars").count(), 1);
+  await frame.getByText("@ada").waitFor();
+  await frame.getByText("Hello world").waitFor();
+  await frame.getByText("[image] https://example.com/z.png").waitFor();
+  await frame.getByText("Engineer").waitFor();
+  await frame.getByText("Two", { exact: true }).waitFor();
+  await frame.getByText("Second").waitFor();
+  await frame.getByText("Data").waitFor();
+  await frame.getByText("Launched").waitFor();
+  assert.equal(await frame.locator('a[href], img[src^="http"]').count(), 0);
+  assert.equal(await frame.getByRole("alert").count(), 0);
   await page.goto(`${url}#loose`);
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
@@ -76,6 +123,16 @@ try {
   // The finished card stays up with the server's messages.
   await frame.getByRole("status").getByText("Submitted").waitFor();
   assert.equal(await frame.getByRole("radio", { name: "Beta" }).isChecked(), true);
+  const fallbackQuestion = { fallbackText: "What should we call the project?" };
+  await page.goto(`${url}#fallback-question`);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
+  await frame.getByText("What should we call the project?").waitFor();
+  await frame.getByLabel("回答").fill("Orbit");
+  await frame.getByRole("button", { name: "Submit" }).click();
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"answer"'));
+  const fallbackAnswer = JSON.parse(await page.locator("#result").textContent()).value;
+  assert.deepEqual(validateAction(validateMessages(translateArguments(fallbackQuestion, true).messages), fallbackAnswer).action.context, { answer: "Orbit" });
   await page.goto(`${url}#display`);
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
@@ -430,7 +487,7 @@ try {
   assert.ok(geometry.scrollHeight > geometry.clientHeight);
 
   assert.deepEqual(externalRequests, []);
-  console.log("Sandbox renderer: modal, demo, themes, offline icon font, form checks, templates, markdown, media, cancellation and tabs passed.");
+  console.log("Sandbox renderer: modal, demo, themes, offline icon font, form checks, templates, markdown, media, all block types, cancellation and tabs passed.");
 } finally {
   if (browser) await browser.close();
   await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

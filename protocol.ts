@@ -28,6 +28,15 @@ export type ValidatedSurface = {
   dateBounds: Map<string, DateBounds>;
 };
 
+export class ComponentValidationError extends Error {
+  readonly component: JsonObject;
+
+  constructor(error: Error, component: JsonObject) {
+    super(error.message);
+    this.component = component;
+  }
+}
+
 function object(value: unknown, where: string): JsonObject {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     throw new Error(`${where} must be an object`);
@@ -388,9 +397,7 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
   const seenButtons = new Set<string>();
   function addComponents(rawComponents: unknown): void {
     if (!Array.isArray(rawComponents)) throw new Error("components must be an array");
-    for (const rawComponent of rawComponents) {
-      const component = object(rawComponent, "component");
-      const id = string(component.id, "component.id");
+    function validateComponent(component: JsonObject, id: string): void {
       const name = string(component.component, `${id}.component`);
       const allowed = componentKeys[name];
       if (!allowed) throw new Error(`Unsupported component: ${name}; allowed: ${Object.keys(componentKeys).join(", ")}`);
@@ -439,6 +446,16 @@ export function validateMessages(value: unknown, options?: { requireAction?: boo
           if (isFunctionCall(event.userMessage)) safeJson(event.userMessage, 0, false, true);
           else binding(event.userMessage, `${id}.action.event.userMessage`);
         }
+      }
+    }
+    for (const rawComponent of rawComponents) {
+      const component = object(rawComponent, "component");
+      const id = string(component.id, "component.id");
+      try {
+        validateComponent(component, id);
+      } catch (error) {
+        if (error instanceof Error) throw new ComponentValidationError(error, component);
+        throw error;
       }
       components.set(id, component);
       if (components.size > MAX_COMPONENTS) throw new Error(`Surface exceeds ${MAX_COMPONENTS} components`);

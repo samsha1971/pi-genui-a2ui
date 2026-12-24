@@ -1,6 +1,7 @@
 // Translates chat text and loosely written A2UI into the strict messages that
 // protocol.ts accepts. Shared by the extension and the browser card, so it must
 // stay pure and free of Node imports. Valid input passes through unchanged.
+import { ExpressionParser } from "@a2ui/web_core/expressions";
 import { DataModel } from "@a2ui/web_core/state";
 import { blockName, cut, prepareBlock } from "./blocks.ts";
 import { parseInputChecks } from "./checks.ts";
@@ -861,12 +862,61 @@ function mergeTexts(messages: Obj[], notes: string[]): void {
   for (const body of bodies) body.components = (body.components as Obj[]).filter((component) => !removed.has(component.id as string));
 }
 
+/** Every place a media binding reads inline bytes from: the initial data model and later updates. */
+function modelHolders(messages: Obj[], path: string): { node: Obj; key: string }[] {
+  const isContainer = (value: unknown): value is Obj => !!value && typeof value === "object";
+  const holders: { node: Obj; key: string }[] = [];
+  for (const message of messages) {
+    const update = message.updateDataModel as Obj | undefined;
+    const root = (str(update?.path) ?? "").replace(/\/$/, "");
+    if (path !== root && !path.startsWith(`${root}/`)) continue;
+    const parts = path.slice(root.length).split("/").slice(1).map((part) => part.replace(/~1/g, "/").replace(/~0/g, "~"));
+    const keys = [update ? "value" : "dataModel", ...parts];
+    const key = keys.pop()!;
+    let node: unknown = update ?? message.createSurface;
+    for (const part of keys) node = isContainer(node) && Object.hasOwn(node, part) ? node[part] : undefined;
+    if (!isContainer(node) || !Object.hasOwn(node, key)) continue;
+    const value = node[key];
+    if (typeof value === "string" && value.startsWith("data:")) holders.push({ node, key });
+  }
+  return holders;
+}
+
+/** The data-model paths that components read, apart from the media slots themselves. */
+function readPaths(components: Obj[]): string[] {
+  const parser = new ExpressionParser();
+  const paths: string[] = [];
+  const visit = (value: unknown): void => {
+    if (typeof value === "string") {
+      if (!value.includes("${")) return;
+      try {
+        for (const part of parser.parse(value)) if (typeof part !== "string") visit(part);
+      } catch {
+        // Validation reports the malformed expression.
+      }
+    } else if (Array.isArray(value)) value.forEach(visit);
+    else if (isObj(value)) {
+      for (const [key, entry] of Object.entries(value)) {
+        // "path" covers parsed expressions and list templates.
+        if ((key === "@path" || key === "path") && typeof entry === "string") paths.push(entry);
+        else visit(entry);
+      }
+    }
+  };
+  for (const item of components) {
+    const media = ["Image", "AudioPlayer", "Video"].includes(item.component as string);
+    visit(Object.fromEntries(Object.entries(item).filter(([key]) => !(media && (key === "url" || key === "posterUrl")))));
+  }
+  return paths;
+}
+
 /**
  * Shortens long display content, a little more on each pass, until the card fits the message limit.
  * Only content is touched: bindings, component references and IDs stay intact.
  */
 function fitSize(messages: unknown[], notes: string[]): void {
-  const size = () => new TextEncoder().encode(JSON.stringify(messages)).length;
+  const size = (list: unknown[] = messages) => new TextEncoder().encode(JSON.stringify(list)).length;
+  if (size() <= MAX_MESSAGE_BYTES) return;
   let shortened = false;
   // Never leave half an escaped "\${" behind.
   const shorten = (text: string, limit: number) => {
@@ -893,15 +943,100 @@ function fitSize(messages: unknown[], notes: string[]): void {
       }
     }
   };
-  for (let limit = 4000; limit >= 40 && size() > MAX_MESSAGE_BYTES; limit = Math.floor(limit * 0.7)) {
-    for (const message of messages as Obj[]) {
-      const body = (message.createSurface ?? message.updateComponents) as Obj | undefined;
-      for (const item of (body?.components ?? []) as Obj[]) component(item, limit);
-      if (body?.dataModel !== undefined) body.dataModel = content(body.dataModel, limit);
-      const update = message.updateDataModel as Obj | undefined;
-      if (update?.value !== undefined) update.value = content(update.value, limit);
+  const componentsIn = (list: Obj[]) => list.flatMap((message) =>
+    (((message.createSurface ?? message.updateComponents) as Obj | undefined)?.components ?? []) as Obj[]);
+  const shortenAll = (list: Obj[]) => {
+    shortened = false;
+    for (let limit = 4000; limit >= 40 && size(list) > MAX_MESSAGE_BYTES; limit = Math.floor(limit * 0.7)) {
+      for (const item of componentsIn(list)) component(item, limit);
+      for (const message of list) {
+        const body = (message.createSurface ?? message.updateComponents) as Obj | undefined;
+        if (body?.dataModel !== undefined) body.dataModel = content(body.dataModel, limit);
+        const update = message.updateDataModel as Obj | undefined;
+        if (update?.value !== undefined) update.value = content(update.value, limit);
+      }
+    }
+  };
+  const isMedia = (item: Obj) => ["Image", "AudioPlayer", "Video"].includes(item.component as string);
+  let replaced = 0;
+  let replacedBlocks = 0;
+  let unbound = 0;
+  // A component can be reached through two bindings; only the first caption keeps its description.
+  const toCaption = (item: Obj): boolean => {
+    if (!isMedia(item) && item.component !== "Block") return false;
+    const spec = isObj(item.spec) ? item.spec : {};
+    const label = str(item.description) ?? (item.component === "Block"
+      ? str(spec.title) ?? `${str(spec.type) ?? "Block"} removed to fit the 48 KiB card limit`
+      : `${item.component} removed to fit the 48 KiB card limit`);
+    for (const key of Object.keys(item)) if (key !== "id") delete item[key];
+    Object.assign(item, { component: "Text", text: textValue(label), variant: "caption" });
+    return true;
+  };
+  // Inline media cannot be shortened without corrupting it, so give up the largest ones, only as many as needed,
+  // whether the bytes sit in a component or behind a data-model binding that nothing else reads.
+  const inlineSize = (value: unknown) => typeof value === "string" && value.startsWith("data:") ? value.length : 0;
+  const pictureSize = (value: unknown): number => Array.isArray(value)
+    ? value.reduce((sum, item) => sum + pictureSize(item), 0)
+    : isObj(value) ? inlineSize(value.src) : inlineSize(value);
+  const blockMediaSize = (value: unknown): number => {
+    if (!isObj(value)) return 0;
+    const nested = (items: unknown): number => Array.isArray(items) ? items.reduce((sum, item) => sum + blockMediaSize(item), 0) : blockMediaSize(items);
+    switch (value.type) {
+      case "image-group": return Array.isArray(value.items) ? value.items.reduce((sum, item) => sum + pictureSize(item), 0) : pictureSize(value.items);
+      case "compare": return pictureSize(value.before) + pictureSize(value.after);
+      case "entity-card": return pictureSize(value.image);
+      case "x-post": return Array.isArray(value.posts) ? value.posts.reduce((sum, post) =>
+        sum + (isObj(post) ? pictureSize(post.images) : 0), 0) : 0;
+      case "carousel": return nested(value.items);
+      case "accordion": return Array.isArray(value.items) ? value.items.reduce((sum, item) =>
+        sum + (isObj(item) ? nested(item.items ?? item.content ?? item.children) : 0), 0) : 0;
+      case "list": return Array.isArray(value.items) ? value.items.reduce((sum, item) =>
+        sum + (isObj(item) && item.type ? blockMediaSize(item) : 0), 0) : 0;
+      default: return 0;
+    }
+  };
+  const all = componentsIn(messages as Obj[]);
+  const drops: { weight: number; drop: () => void }[] = [];
+  const bindings = new Map<string, Set<Obj>>();
+  for (const item of all) {
+    if (item.component !== "Block") continue;
+    const weight = blockMediaSize(item.spec);
+    if (weight) drops.push({ weight, drop: () => { if (toCaption(item)) replacedBlocks++; } });
+  }
+  for (const item of all.filter(isMedia)) {
+    const slots = item.component === "Video" ? [item.url, item.posterUrl] : [item.url];
+    const weight = slots.reduce<number>((sum, slot) => sum + inlineSize(slot), 0);
+    if (weight) drops.push({ weight, drop: () => { if (toCaption(item)) replaced++; } });
+    for (const slot of slots) {
+      if (isObj(slot) && typeof slot["@path"] === "string") {
+        bindings.set(slot["@path"], (bindings.get(slot["@path"]) ?? new Set<Obj>()).add(item));
+      }
     }
   }
+  const reads = readPaths(all);
+  for (const [path, users] of bindings) {
+    if (reads.some((read) => path === read || path.startsWith(`${read.replace(/\/$/, "")}/`))) continue;
+    const holders = modelHolders(messages as Obj[], path);
+    const weight = holders.reduce((sum, { node, key }) => sum + inlineSize(node[key]), 0);
+    if (weight) drops.push({ weight, drop: () => {
+      for (const { node, key } of holders) node[key] = null;
+      users.forEach(toCaption);
+      unbound++;
+    } });
+  }
+  drops.sort((left, right) => right.weight - left.weight);
+  for (let next = 0; ; next++) {
+    const trial = structuredClone(messages) as Obj[];
+    shortenAll(trial);
+    if (size(trial) <= MAX_MESSAGE_BYTES || !drops[next]) {
+      messages.splice(0, messages.length, ...trial);
+      break;
+    }
+    drops[next].drop();
+  }
+  if (replaced) notes.push(`replaced ${replaced} oversized media component${replaced === 1 ? "" : "s"} to fit the 48 KiB card limit`);
+  if (replacedBlocks) notes.push(`replaced ${replacedBlocks} oversized block component${replacedBlocks === 1 ? "" : "s"} to fit the 48 KiB card limit`);
+  if (unbound) notes.push(`removed ${unbound} oversized media binding${unbound === 1 ? "" : "s"} stored in the data model to fit the 48 KiB card limit`);
   if (shortened) notes.push("shortened long content to fit the 48 KiB card limit");
 }
 
@@ -1027,6 +1162,17 @@ function plainText(messages: unknown[]): string {
 
 export type ToolArguments = { messages: unknown[]; fallbackText: string; timeoutMs?: number; notes?: string[] };
 
+/** Deduplicates notes with their counts and reports how many distinct notes were omitted. */
+function summarizeNotes(notes: string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const note of notes) counts.set(note, (counts.get(note) ?? 0) + 1);
+  const unique = [...counts];
+  const shown = unique.slice(0, 12).map(([note, count]) => count > 1 ? `${note} (x${count})` : note);
+  const omitted = unique.length - shown.length;
+  if (omitted > 0) shown.push(`and ${omitted} more distinct diagnostic${omitted === 1 ? "" : "s"} omitted`);
+  return shown;
+}
+
 /** Peels the wrappers that models and tool-call bridges add around the content. */
 function unwrap(record: Obj, notes: string[]): Obj {
   for (let depth = 0; depth < 4; depth++) {
@@ -1069,6 +1215,8 @@ export function translateArguments(args: unknown, interactive: boolean): ToolArg
     return typeof entry === "string" ? textToComponents(entry, false) : [entry];
   });
   if (record.components === source && record.dataModel !== undefined) list = [{ components: list, dataModel: record.dataModel }];
+  // A tool call may carry only fallbackText. This must happen before pi checks messages against the schema.
+  if (!list.length) text ||= str(record.fallbackText);
   if (!list.length && text) list = textToComponents(text, interactive);
   const messages = list.length ? toMessages(list, interactive, notes) : [];
   const fallback = str(record.fallbackText) ?? text ?? plainText(messages);
@@ -1078,6 +1226,6 @@ export function translateArguments(args: unknown, interactive: boolean): ToolArg
     messages,
     fallbackText: fallback.slice(0, 2000),
     ...(record.timeoutMs !== undefined && timeout > 0 ? { timeoutMs: Math.round(Math.min(3600000, Math.max(1000, timeout))) } : {}),
-    ...(notes.length ? { notes: [...new Set(notes)].slice(0, 12) } : {}),
+    ...(notes.length ? { notes: summarizeNotes(notes) } : {}),
   };
 }

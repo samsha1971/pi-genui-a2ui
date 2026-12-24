@@ -292,3 +292,29 @@ export const blockMessages = [
   { type: "timeline", items: [{ title: "Launch", time: "2030" }] },
   { type: "keyvalue", pairs: [{ key: "Owner", value: "<img src=x onerror=alert(1)>" }] },
 ];
+
+// Block types the other scenarios do not draw yet, with missing and hostile fields.
+export const blockEdgeMessages = [
+  { type: "hero", label: "Release", value: "v1.4", delta: "-3%", title: "Now shipping", subtitle: "All regions", spark: [1, 2, 3] },
+  { type: "badge", label: "Passed", tone: "success" },
+  { type: "badge", label: "Verified", tone: "info", icon: "check" },
+  { type: "progress", title: "Migration", value: 150, target: 80 },
+  { type: "code", lang: "ts", code: "const answer = 42;" },
+  { type: "compare", title: "Before and after", before: { label: "Before", src: "data:image/png;base64,iVBORw0KGgo" }, after: { label: "After", src: "https://example.com/a.png" } },
+  { type: "carousel", title: "Slides", items: [{ type: "callout", content: "Slide one" }, "Slide two"] },
+  { type: "image-group", title: "Gallery", items: [{ src: "data:image/png;base64,iVBORw0KGgo", alt: "Dot", caption: "A dot" }, { src: "https://example.com/y.png", alt: "Remote" }] },
+  { type: "blocks", title: "Counts", rows: [{ label: "Row A", cells: [{ text: "12", sub: "ok", tone: "success" }, "plain"] }], caption: "Totals" },
+  { type: "arrow", dir: "right", label: "then" },
+  { type: "avatar", name: "Ada Lovelace", color: "#123456" },
+  { type: "spacer" },
+  { type: "link", label: "Documentation", href: "https://example.com/docs" },
+  { type: "copy", label: "Snippet", text: "npm i pi-genui-a2ui" },
+  { type: "popover", label: "More", content: "Hidden detail" },
+  { type: "breadcrumb", items: [{ label: "Home" }, "Docs", { title: "API" }] },
+  { type: "entity-card", name: "pi", description: "Agent", image: "data:image/png;base64,iVBORw0KGgo", imageAlt: "pi logo", metadata: [{ label: "Stars", value: 5 }], href: "https://example.com", sourceLabel: "Source" },
+  { type: "x-post", author: { name: "Ada", handle: "@ada" }, timestamp: "2030-01-01", posts: [{ text: "Hello world", images: ["data:image/png;base64,iVBORw0KGgo", "https://example.com/z.png"] }] },
+  { type: "linkedin-post", author: { name: "Ada", headline: "Engineer" }, text: "Posted", timestamp: "Today" },
+  { type: "list", title: "Items", items: ["One", { title: "Two", desc: "Second" }] },
+  { type: "json", title: "Data", value: { a: 1 } },
+  { type: "timeline", title: "History", items: [{ title: "Launched", time: "2030" }] },
+];

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { validateToolArguments } from "@earendil-works/pi-ai";
 import { blockTypes, isDrawable, prepareBlock } from "../blocks.ts";
 import extension from "../extension.ts";
-import { validateAction, validateMessages } from "../protocol.ts";
+import { CATALOG, validateAction, validateMessages } from "../protocol.ts";
 import { action, inlineAdvancedMessages, messages } from "./example.mjs";
 
 function setup() {
@@ -154,4 +155,107 @@ test("a2ui_show gives up after timeoutMs and reports it", async () => {
   const result = await tool.execute("call-timeout", { messages, fallbackText: "Choose a language", timeoutMs: 1000 }, undefined, undefined, ctx);
   assert.equal(result.details.status, "timedOut");
   assert.match(result.content[0].text, /timed out/);
+});
+
+test("a2ui_render falls back to a text card when only fallbackText is given", async () => {
+  const { display } = setup();
+  const args = display.prepareArguments({ fallbackText: "Plain summary of the report." });
+  validateToolArguments(display, { name: display.name, arguments: args });
+  const result = await display.execute("fallback-only", args);
+  assert.equal(result.details.status, "rendered");
+  const texts = result.details.messages.flatMap((message) => (message.createSurface ?? message.updateComponents)?.components ?? []);
+  assert.ok(texts.some((component) => component.component === "Text" && component.text === "Plain summary of the report."));
+});
+
+test("a2ui_show uses fallbackText as the question when no card content is given", async () => {
+  const { tool, ctx, answer } = setup();
+  const args = tool.prepareArguments({ fallbackText: "What should we call the project?" });
+  validateToolArguments(tool, { name: tool.name, arguments: args });
+  const pending = tool.execute("fallback-question", args, undefined, undefined, ctx);
+  assert.ok(validateMessages(args.messages).inputs.size > 0);
+  answer(undefined);
+  const result = await pending;
+  assert.equal(result.details.status, "cancelled");
+});
+
+test("a display card keeps the rest when a non-ASCII component fails validation", async () => {
+  const { display } = setup();
+  const card = [{ version: "1.0", createSurface: { surfaceId: "card", catalogId: CATALOG, components: [
+    { id: "root", component: "Column", children: ["overview", "封面"] },
+    { id: "overview", component: "Text", text: "Kept overview" },
+    { id: "封面", component: "Image", url: "data:image/png;base64,AAAA" },
+  ] } }];
+  const result = await display.execute("cjk-id", { messages: card, fallbackText: "Reports" });
+  assert.equal(result.details.status, "rendered");
+  const components = result.details.messages.flatMap((message) => (message.createSurface ?? message.updateComponents)?.components ?? []);
+  assert.ok(components.some((component) => component.text === "Kept overview"));
+  assert.ok(components.some((component) => component.id === "封面" && component.variant === "caption"));
+  assert.ok(result.details.notes.some((note) => /replaced a component/.test(note)));
+});
+
+test("display validation repairs only the failing definition of a repeated component ID", async () => {
+  const { display } = setup();
+  const good = { id: "封面", component: "Text", text: "Kept overview" };
+  const bad = { id: "封面", component: "Image", url: "data:image/png;base64,AAAA" };
+  for (const [initial, updated] of [[good, bad], [bad, good]]) {
+    const args = display.prepareArguments({ messages: [
+      { version: "1.0", createSurface: { surfaceId: "card", catalogId: CATALOG, components: [
+        { id: "root", component: "Column", children: ["封面"] }, initial,
+      ] } },
+      { version: "1.0", updateComponents: { surfaceId: "card", components: [updated] } },
+    ] });
+    const result = await display.execute("repeated-id", args);
+    const [create, update] = result.details.messages;
+    const definitions = [create.createSurface.components[1], update.updateComponents.components[0]];
+    assert.deepEqual(definitions[initial === good ? 0 : 1], good);
+    assert.equal(definitions[initial === good ? 1 : 0].variant, "caption");
+    assert.equal(result.details.notes.length, 1);
+  }
+});
+
+test("display recovery for a bound image preserves message order and the original arguments", async () => {
+  const { display } = setup();
+  const card = [
+    { version: "1.0", createSurface: { surfaceId: "card", catalogId: CATALOG, dataModel: { image: "invalid" }, components: [
+      { id: "root", component: "Column", children: ["封面", "overview"] },
+      { id: "封面", component: "Text", text: "Earlier definition" },
+      { id: "overview", component: "Text", text: "Kept overview" },
+    ] } },
+    { version: "1.0", updateComponents: { surfaceId: "card", components: [
+      { id: "封面", component: "Image", url: { "@path": "/image" } },
+    ] } },
+  ];
+  const original = structuredClone(card);
+  const result = await display.execute("bound-image", { messages: card, fallbackText: "Reports" });
+  const [create, update] = result.details.messages;
+  assert.deepEqual(create, original[0]);
+  assert.equal(update.updateComponents.components[0].variant, "caption");
+  assert.equal(result.details.notes.length, 1);
+  assert.deepEqual(card, original);
+});
+
+test("display recovery preserves surface-level validation errors", async () => {
+  const { display } = setup();
+  await assert.rejects(
+    display.execute("invalid-surface", { messages: [null], fallbackText: "Reports" }),
+    { message: "messages[0] must be an object" },
+  );
+});
+
+test("display recovery replaces up to four invalid components", async () => {
+  const { display } = setup();
+  const card = (count) => {
+    const images = Array.from({ length: count }, (_, index) => ({
+      id: `image${index}`, component: "Image", url: "data:image/png;base64,AAAA",
+    }));
+    return [{ version: "1.0", createSurface: { surfaceId: "card", catalogId: CATALOG, components: [
+      { id: "root", component: "Column", children: images.map(({ id }) => id) }, ...images,
+    ] } }];
+  };
+  const result = await display.execute("four-invalid", { messages: card(4), fallbackText: "Reports" });
+  assert.equal(result.details.notes.length, 4);
+  await assert.rejects(
+    display.execute("five-invalid", { messages: card(5), fallbackText: "Reports" }),
+    { message: "image4: image does not match its declared format" },
+  );
 });
