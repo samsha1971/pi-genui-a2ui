@@ -88,11 +88,17 @@ export const cardStyles = `
     --a2ui-row-gap: var(--a2ui-gap);
     display: block;
     font-family: var(--font-ui, system-ui, -apple-system, "Segoe UI", sans-serif);
+    height: auto;
+    max-height: none;
+    overflow: visible;
   }
   .a2ui-shell > div {
     display: flex;
     flex-direction: column;
     gap: var(--a2ui-gap);
+    height: auto;
+    max-height: none;
+    overflow: visible;
     padding: 16px;
     border: 1px solid var(--a2ui-color-border);
     border-radius: var(--a2ui-radius-card);
@@ -297,15 +303,29 @@ export const cardStyles = `
     background: transparent;
     color: var(--a2ui-color-primary);
   }
-  .a2ui-shell .a2ui-cancel {
-    margin-top: 12px;
-    padding: 6px 12px;
-    border: 1px solid var(--a2ui-color-border);
+  .a2ui-shell:has(> .a2ui-cancel) {
+    position: relative;
+  }
+  .a2ui-shell > .a2ui-cancel + div {
+    padding-top: 40px;
+  }
+  .a2ui-shell > .a2ui-cancel {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
     border-radius: 6px;
-    background: var(--a2ui-color-surface);
-    color: var(--a2ui-color-on-surface);
-    font: inherit;
+    background: transparent;
+    color: var(--a2ui-text-caption-color);
+    font: 20px/1 var(--font-ui, system-ui, sans-serif);
     cursor: pointer;
+  }
+  .a2ui-shell > .a2ui-cancel:hover {
+    background: var(--a2ui-color-secondary-hover);
+    color: var(--a2ui-color-on-surface);
   }
   .a2ui-shell :is(button, input, textarea, [role="button"]):focus-visible {
     outline: 2px solid var(--a2ui-color-primary);

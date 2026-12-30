@@ -1,4 +1,3 @@
-import React from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { A2uiSurface } from "@a2ui/react";
@@ -24,10 +23,22 @@ type Card = {
   };
   props?: { messages?: unknown[] };
   colorScheme?: "light" | "dark";
+  locale?: string;
   waiting: boolean;
   done(value: unknown): boolean;
   cancel(): boolean;
 };
+
+function cancelLabel(card: Card): string {
+  const locale = card.locale || card.el.ownerDocument.documentElement.lang;
+  switch (locale.toLowerCase().split("-")[0]) {
+    case "zh": return "取消";
+    case "ko": return "취소";
+    case "ru": return "Отмена";
+    case "ar": return "إلغاء";
+    default: return "Cancel";
+  }
+}
 
 function statusMessage(card: Card, submitted: boolean): string {
   const status = card.tool?.result?.details?.status;
@@ -126,6 +137,9 @@ function mountCard(initial: Card) {
     errorMessage = `${error.code}: ${error.message}`;
     render();
   });
+  card.el.style.height = "auto";
+  card.el.style.maxHeight = "none";
+  card.el.style.overflow = "visible";
   const root = createRoot(card.el);
   const disposeModalTriggers = enableModalTriggers(card.el);
   function pauseMedia() {
@@ -137,12 +151,14 @@ function mountCard(initial: Card) {
   function render() {
     const result = card.tool?.result?.details;
     const displayOnly = result?.status === "rendered";
+    const cancel = card.waiting && !submitted ? cancelLabel(card) : undefined;
     const dialogContents = card.el.querySelectorAll("a2ui-modal dialog[open] .a2ui-modal-content");
     const dialogContent = dialogContents.item(dialogContents.length - 1);
     const alerts = <>{errorMessage && <p role="alert">{errorMessage}</p>}{validationError && <p role="alert">{validationError}</p>}</>;
     root.render(
       <div className="a2ui-shell" data-color-scheme={card.colorScheme}>
         <style>{cardStyles + blockStyles}</style>
+        {cancel && <button type="button" className="a2ui-cancel" aria-label={cancel} title={cancel} onClick={() => card.cancel()}>×</button>}
         <div inert={!displayOnly && (!card.waiting || submitted)} onInput={() => {
           if (validationError) {
             validationError = "";
@@ -152,9 +168,7 @@ function mountCard(initial: Card) {
           <A2uiSurface surface={surfaces[0]} />
         </div>
         {dialogContent ? createPortal(alerts, dialogContent) : alerts}
-        {card.waiting && !submitted
-          ? <button type="button" className="a2ui-cancel" onClick={() => card.cancel()}>Cancel</button>
-          : !displayOnly && <p role="status">{statusMessage(card, submitted)}</p>}
+        {!cancel && !displayOnly && <p role="status">{statusMessage(card, submitted)}</p>}
         {result?.status === "submitted" && <details><summary>Submitted action</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify(result.action, null, 2)}</pre></details>}
       </div>,
     );

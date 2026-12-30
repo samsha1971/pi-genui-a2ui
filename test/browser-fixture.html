@@ -14,6 +14,7 @@
     dark: { "--bg": "#1a1a1a", "--bg-panel": "#242424", "--border": "#454545", "--text": "#e8e8e8", "--text-muted": "#b7b7b7", "--accent": "#a4c2f4", "--accent-contrast": "#182234" },
   };
   const colorScheme = location.hash === "#demo-dark" ? "dark" : "light";
+  const locale = location.hash === "#zh-CN" ? "zh-CN" : undefined;
   const examples = {
     "#loose": looseMessages,
     "#display": displayMessages,
@@ -52,6 +53,12 @@
     }
     new ResizeObserver(() => parent.postMessage({type:'height', height:Math.ceil(cardElement.getBoundingClientRect().height)}, '*')).observe(cardElement);
     window.addEventListener('message', async event => {
+      if (event.source === parent && event.data.type === 'locale' && card) {
+        document.documentElement.lang = event.data.locale;
+        card.locale = event.data.locale;
+        window.cardHandle.update(card);
+        return;
+      }
       if (event.source === parent && event.data.type === 'theme' && card) {
         applyTheme(event.data.theme, event.data.colorScheme);
         card.colorScheme = event.data.colorScheme;
@@ -61,11 +68,13 @@
       if (event.source !== parent || !event.data.code) return;
       try {
         applyTheme(event.data.theme, event.data.colorScheme);
+        document.documentElement.lang = event.data.locale || '';
         const url = URL.createObjectURL(new Blob([event.data.code], {type:'text/javascript'}));
         const module = await import(url);
         card = {
           el: document.querySelector('#card'),
           colorScheme: event.data.colorScheme,
+          locale: event.data.locale,
           ...(event.data.command ? {props: {messages: event.data.messages}} : {tool: event.data.replaced
             ? {name: "a2ui_render", args: {messages: event.data.messages}, status: 'running'}
             : event.data.display
@@ -106,7 +115,7 @@
     window.addEventListener('error', event => parent.postMessage({type:'error', message:String(event.message)}, '*'));
     window.addEventListener('unhandledrejection', event => parent.postMessage({type:'error', message:String(event.reason)}, '*'));
   <\/script>`;
-  frame.addEventListener("load", () => frame.contentWindow.postMessage({ code, messages: selectedMessages, final, replaced, display, command, demoTool, fallbackQuestion, theme: themes[colorScheme], colorScheme }, "*"), { once: true });
+  frame.addEventListener("load", () => frame.contentWindow.postMessage({ code, messages: selectedMessages, final, replaced, display, command, demoTool, fallbackQuestion, theme: themes[colorScheme], colorScheme, locale }, "*"), { once: true });
   // Chromium delivers clicks to this page until the grown sandboxed frame has been painted,
   // so report "ready" only after that. Otherwise the first click of a test can get lost.
   function reportWhenClickable(data) {

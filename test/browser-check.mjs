@@ -30,6 +30,19 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
   const frame = page.frameLocator("#frame");
+  const cancelButton = frame.getByRole("button", { name: "Cancel" });
+  await cancelButton.waitFor();
+  assert.equal(await cancelButton.textContent(), "×");
+  const closePosition = await cancelButton.evaluate((element) => {
+    const button = element.getBoundingClientRect();
+    const card = element.nextElementSibling.getBoundingClientRect();
+    return {
+      top: button.top - card.top,
+      right: card.right - button.right,
+    };
+  });
+  assert.ok(closePosition.top >= 0 && closePosition.top <= 12);
+  assert.ok(closePosition.right >= 0 && closePosition.right <= 12);
   await frame.getByLabel("Project name").fill("My App");
   await frame.getByText("TypeScript", { exact: true }).click();
   await frame.getByText("Include tests", { exact: true }).click();
@@ -39,10 +52,16 @@ try {
   const checked = validateAction(validateMessages(messages), result.value);
   assert.deepEqual(checked.action.context, { name: "My App", language: ["ts"], tests: true });
   await frame.getByRole("status").getByText("Submitted").waitFor();
+  assert.equal(await cancelButton.count(), 0);
   assert.equal(await frame.getByRole("button", { name: "Submit" }).evaluate((element) => Boolean(element.closest("[inert]"))), true);
+  await page.goto(`${url}#zh-CN`);
   await page.reload();
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
-  await frame.getByRole("button", { name: "Cancel" }).click();
+  await frame.getByRole("button", { name: "取消", exact: true }).waitFor();
+  await page.locator("#frame").evaluate((element) => {
+    element.contentWindow.postMessage({ type: "locale", locale: "ko" }, "*");
+  });
+  await frame.getByRole("button", { name: "취소", exact: true }).click();
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"cancel"'));
   await page.goto(`${url}#blocks`);
   await page.reload();
@@ -138,6 +157,11 @@ try {
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
   await frame.getByText("Project overview").waitFor();
   await frame.getByText("Hello Ada").waitFor();
+  const outerCardSizing = await frame.locator("#card").evaluate((element) => {
+    const style = getComputedStyle(element);
+    return { maxHeight: style.maxHeight, overflow: style.overflow };
+  });
+  assert.deepEqual(outerCardSizing, { maxHeight: "none", overflow: "visible" });
   await frame.getByText("1,234.56", { exact: true }).waitFor();
   await frame.getByText("$1,234.56", { exact: true }).waitFor();
   await frame.getByText("Sunday March 9 2025 07:05:00", { exact: true }).waitFor();
@@ -357,6 +381,14 @@ try {
   await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"ready"'));
   await frame.getByText("Row、Column、Icon 和 Text").waitFor();
   await frame.getByText("布局与文本", { exact: true }).waitFor();
+  const demoCancel = frame.getByRole("button", { name: "Cancel", exact: true });
+  await frame.getByText("输入与提交", { exact: true }).click();
+  await demoCancel.waitFor();
+  await frame.getByText("布局与文本", { exact: true }).click();
+  assert.equal(await demoCancel.getAttribute("aria-haspopup"), null);
+  await demoCancel.click();
+  assert.equal(await frame.getByRole("dialog").count(), 0);
+  await page.waitForFunction(() => document.querySelector("#result")?.textContent?.includes('"cancel"'));
 
   // Pi Web's theme takes precedence over the browser's system preference.
   await page.emulateMedia({ colorScheme: "dark" });
@@ -392,6 +424,17 @@ try {
     }, "*");
   });
   await frame.locator('.a2ui-shell[data-color-scheme="dark"]').waitFor();
+  const shellSizing = await frame.locator(".a2ui-shell").evaluate((element) => {
+    const panel = element.querySelector(":scope > div");
+    return [element, panel].map((node) => {
+      const style = getComputedStyle(node);
+      return { height: style.height, maxHeight: style.maxHeight, overflow: style.overflow };
+    });
+  });
+  assert.deepEqual(shellSizing.map(({ maxHeight, overflow }) => ({ maxHeight, overflow })), [
+    { maxHeight: "none", overflow: "visible" },
+    { maxHeight: "none", overflow: "visible" },
+  ]);
   assert.equal(await demoText.evaluate((element) => getComputedStyle(element).color), "rgb(232, 232, 232)");
   assert.equal(await frame.locator("a2ui-card .a2ui-card").evaluate((element) => getComputedStyle(element).backgroundColor), "rgb(36, 36, 36)");
   await frame.getByText("输入与提交", { exact: true }).click();
